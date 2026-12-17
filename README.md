@@ -939,3 +939,6 @@ MIT
 
 <!-- handsoff-issue-1636 -->
 - #1636: Authorize WebSocket subscriptions against wallet ownership
+
+<!-- handsoff-issue-1637 -->
+- #1637: Audit backend trade state transitions with correlation identifiers
