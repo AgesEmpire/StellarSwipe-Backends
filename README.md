@@ -936,3 +936,6 @@ MIT
 
 <!-- handsoff-issue-1624 -->
 - #1624: Deduplicate queued work by domain event identity
+
+<!-- handsoff-issue-1625 -->
+- #1625: Apply backpressure when asynchronous processing queues grow
