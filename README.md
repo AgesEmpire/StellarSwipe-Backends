@@ -942,3 +942,6 @@ MIT
 
 <!-- handsoff-issue-1633 -->
 - #1633: Decode Soroban contract events using versioned schemas
+
+<!-- handsoff-issue-1635 -->
+- #1635: Validate Stellar network configuration consistency at startup
