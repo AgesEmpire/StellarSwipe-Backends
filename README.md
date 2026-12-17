@@ -933,3 +933,6 @@ MIT
 
 <!-- handsoff-issue-1416 -->
 - #1416: Rate-limit credential recovery by account and network source
+
+<!-- handsoff-issue-1396 -->
+- #1396: Validate trusted proxy ranges before honoring forwarded client IPs
