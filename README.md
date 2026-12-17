@@ -939,3 +939,6 @@ MIT
 
 <!-- handsoff-issue-1629 -->
 - #1629: Write signal ingestion results through a transactional outbox
+
+<!-- handsoff-issue-1630 -->
+- #1630: Precompute leaderboard aggregates without blocking API requests
