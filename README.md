@@ -936,3 +936,6 @@ MIT
 
 <!-- handsoff-issue-1634 -->
 - #1634: Checkpoint Soroban contract event indexing by ledger range
+
+<!-- handsoff-issue-1636 -->
+- #1636: Authorize WebSocket subscriptions against wallet ownership

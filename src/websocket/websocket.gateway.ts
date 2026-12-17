@@ -89,7 +89,7 @@ export class WebsocketGateway
       return;
     }
 
-    if (!this.isAuthorizedForRoom(client, body.room)) {
+    if (!(await this.isAuthorizedForRoom(client, body.room))) {
       this.logger.warn(
         `Socket ${client.id} not authorized for room ${body.room}`,
       );
@@ -116,9 +116,14 @@ export class WebsocketGateway
     return Object.values(SocketRoom).includes(room as SocketRoom);
   }
 
-  private isAuthorizedForRoom(client: Socket, room: SocketRoom): boolean {
+  private async isAuthorizedForRoom(
+    client: Socket,
+    room: SocketRoom,
+  ): Promise<boolean> {
     try {
-      const user = this.wsJwtGuard.validateSocket(client);
+      // Issue #1636: re-validate credentials on every subscription so revoked
+      // or expired sessions cannot keep or gain access to wallet channels.
+      const user = await this.wsJwtGuard.validateSocket(client);
 
       // Issue #1334: protected rooms require the same API key scopes as the
       // equivalent HTTP endpoints before the handler runs.
@@ -138,12 +143,34 @@ export class WebsocketGateway
         return true;
       }
 
+      // Issue #1636: wallet-scoped channels must belong to the authenticated
+      // account; reject cross-wallet subscription attempts.
+      const walletOwner = this.getWalletOwnerForRoom(room);
+      if (walletOwner !== null) {
+        return walletOwner === user.sub;
+      }
+
       return client.rooms.has(this.socketManager.getUserRoom(user.sub));
     } catch {
       this.logger.warn(`Socket credential invalid: ${client.id}`);
       this.closeUnauthorized(client);
       return false;
     }
+  }
+
+  /**
+   * Issue #1636: resolve the wallet owner encoded in a wallet-scoped room name.
+   * Returns null when the room is not wallet-scoped.
+   */
+  private getWalletOwnerForRoom(room: SocketRoom): string | null {
+    const value = room as string;
+    const prefixes = ['wallet:', 'account:', 'trade:'];
+    for (const prefix of prefixes) {
+      if (value.startsWith(prefix)) {
+        return value.slice(prefix.length) || null;
+      }
+    }
+    return null;
   }
 
   /** Issue #1334: scopes required to open a socket at all. */
