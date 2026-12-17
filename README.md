@@ -942,3 +942,6 @@ MIT
 
 <!-- handsoff-issue-1630 -->
 - #1630: Precompute leaderboard aggregates without blocking API requests
+
+<!-- handsoff-issue-1631 -->
+- #1631: Use fixed-precision decimal arithmetic for trade calculations
