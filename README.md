@@ -933,3 +933,6 @@ MIT
 
 <!-- handsoff-issue-1416 -->
 - #1416: Rate-limit credential recovery by account and network source
+
+<!-- handsoff-issue-1624 -->
+- #1624: Deduplicate queued work by domain event identity
