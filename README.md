@@ -942,3 +942,6 @@ MIT
 
 <!-- handsoff-issue-1626 -->
 - #1626: Expose task progress for long-running backend operations
+
+<!-- handsoff-issue-1627 -->
+- #1627: Map Horizon and Soroban failures to stable domain error codes
