@@ -936,3 +936,6 @@ MIT
 
 <!-- handsoff-issue-1396 -->
 - #1396: Validate trusted proxy ranges before honoring forwarded client IPs
+
+<!-- handsoff-issue-1632 -->
+- #1632: Validate decimal scale and bounds on trade amount inputs
