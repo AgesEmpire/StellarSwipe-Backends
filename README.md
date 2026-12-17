@@ -939,3 +939,6 @@ MIT
 
 <!-- handsoff-issue-1632 -->
 - #1632: Validate decimal scale and bounds on trade amount inputs
+
+<!-- handsoff-issue-1633 -->
+- #1633: Decode Soroban contract events using versioned schemas

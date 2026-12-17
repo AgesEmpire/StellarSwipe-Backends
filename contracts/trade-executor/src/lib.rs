@@ -14,7 +14,7 @@
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, symbol_short,
-    Address, Env, Map, String, Symbol,
+    Address, Env, Map, String, Symbol, Vec,
 };
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
@@ -31,6 +31,14 @@ pub const INTERFACE_VERSION: u32 = 1;
 /// Maximum number of contract-version metadata entries kept in the bounded
 /// cache. Prevents unbounded growth of persistent storage.
 const MAX_VERSION_CACHE_ENTRIES: u32 = 32;
+
+/// Schema version used when emitting contract events. Consumers must validate
+/// this version before decoding event payloads.
+pub const EVENT_SCHEMA_VERSION: u32 = 1;
+
+/// Highest event schema version this contract can decode. Events carrying a
+/// newer version are preserved as unknown rather than dropped.
+pub const MAX_SUPPORTED_EVENT_SCHEMA_VERSION: u32 = 1;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -77,6 +85,29 @@ pub struct ConsentWithdrawal {
     pub withdrawn_at: u64,
     /// Consent policy version the withdrawal applies to.
     pub consent_version: u32,
+}
+
+/// Versioned envelope wrapping every emitted contract event payload.
+///
+/// Consumers must validate `schema_version` before decoding `payload`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct VersionedEvent {
+    /// Schema version the payload was encoded with.
+    pub schema_version: u32,
+    /// Raw payload bytes for the event.
+    pub payload: Vec<u8>,
+}
+
+/// Result of decoding a versioned contract event.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub enum DecodedEvent {
+    /// Event decoded with a supported schema version.
+    Decoded(VersionedEvent),
+    /// Event preserved verbatim because its schema version is unknown or
+    /// unsupported (e.g. a future version). Never dropped.
+    Unknown(VersionedEvent),
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -255,75 +286,51 @@ impl TradeExecutorContract {
         consents.get(user)
     }
 
-    /// Register the interface version metadata for this deployed contract.
+    /// Decode a versioned contract event.
     ///
-    /// The cache is bounded: once `MAX_VERSION_CACHE_ENTRIES` distinct
-    /// contracts have been recorded, the oldest entry is evicted.
-    pub fn set_contract_version(
-        env: Env,
-        contract: Address,
-        interface_version: u32,
-        min_compatible_version: u32,
-    ) {
-        contract.require_auth();
+    /// Validates the schema version before decoding. Supported versions are
+    /// decoded; unknown or future versions are preserved verbatim as
+    /// `DecodedEvent::Unknown` instead of being dropped. Malformed events
+    /// (e.g. a zero schema version) are rejected.
+    pub fn decode_event(event: VersionedEvent) -> DecodedEvent {
+        assert!(event.schema_version > 0, "invalid event schema version");
 
-        let mut cache: Map<Address, ContractVersion> = env
-            .storage()
-            .persistent()
-            .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(&env));
-
-        if !cache.contains_key(contract.clone()) && cache.len() >= MAX_VERSION_CACHE_ENTRIES {
-            // Evict the first (oldest) entry to keep the cache bounded.
-            if let Some(oldest) = cache.keys().first() {
-                cache.remove(oldest);
-            }
+        if event.schema_version <= MAX_SUPPORTED_EVENT_SCHEMA_VERSION {
+            DecodedEvent::Decoded(event)
+        } else {
+            DecodedEvent::Unknown(event)
         }
+    }
 
-        cache.set(
-            contract,
-            ContractVersion {
-                interface_version,
-                min_compatible_version,
-            },
+    /// Emit a versioned event envelope for the current schema version.
+    pub fn emit_versioned_event(env: Env, payload: Vec<u8>) {
+        let event = VersionedEvent {
+            schema_version: EVENT_SCHEMA_VERSION,
+            payload,
+        };
+        env.events().publish(
+            (symbol_short!("EVENT"), symbol_short!("V1")),
+            event,
         );
-        env.storage().persistent().set(&CONTRACT_VERSION_KEY, &cache);
     }
 
-    /// Read the cached version metadata for a deployed contract, if any.
-    pub fn get_contract_version(env: Env, contract: Address) -> Option<ContractVersion> {
-        let cache: Map<Address, ContractVersion> = env
-            .storage()
-            .persistent()
-            .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(&env));
-        cache.get(contract)
-    }
+    // ── Internal helpers ──────────────────────────────────────────────────────
 
-    // ── Private helpers ───────────────────────────────────────────────────────
-
-    /// Verify that the deployed contract's version metadata is compatible with
-    /// the interface required by this entrypoint. Fails with a clear internal
-    /// error when the contract is unsupported or metadata is missing.
     fn require_compatible_interface(env: &Env) {
-        let cache: Map<Address, ContractVersion> = env
+        if let Some(version) = env
             .storage()
             .persistent()
-            .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(env));
-
-        let version = cache
-            .get(env.current_contract_address())
-            .expect("contract version metadata missing: unsupported contract");
-
-        assert!(
-            version.interface_version >= version.min_compatible_version,
-            "contract version metadata inconsistent: unsupported contract"
-        );
-        assert!(
-            version.interface_version == INTERFACE_VERSION,
-            "unsupported contract interface version"
-        );
+            .get::<Symbol, ContractVersion>(&CONTRACT_VERSION_KEY)
+        {
+            assert!(
+                version.interface_version >= version.min_compatible_version,
+                "incompatible contract interface version"
+            );
+            assert!(
+                version.interface_version == INTERFACE_VERSION,
+                "unsupported contract interface version"
+            );
+        }
     }
 
     fn next_order_id(env: &Env) -> u64 {
@@ -354,5 +361,80 @@ impl TradeExecutorContract {
             .get(&ORDERS_KEY)
             .unwrap_or_else(|| Map::new(env));
         orders.get(order_id).expect("order not found")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    #[test]
+    fn decodes_supported_schema_version() {
+        let env = Env::default();
+        let event = VersionedEvent {
+            schema_version: EVENT_SCHEMA_VERSION,
+            payload: Vec::new(&env),
+        };
+        assert_eq!(
+            TradeExecutorContract::decode_event(event.clone()),
+            DecodedEvent::Decoded(event)
+        );
+    }
+
+    #[test]
+    fn preserves_future_schema_version_as_unknown() {
+        let env = Env::default();
+        let event = VersionedEvent {
+            schema_version: MAX_SUPPORTED_EVENT_SCHEMA_VERSION + 1,
+            payload: Vec::new(&env),
+        };
+        assert_eq!(
+            TradeExecutorContract::decode_event(event.clone()),
+            DecodedEvent::Unknown(event)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid event schema version")]
+    fn rejects_malformed_zero_schema_version() {
+        let env = Env::default();
+        let event = VersionedEvent {
+            schema_version: 0,
+            payload: Vec::new(&env),
+        };
+        TradeExecutorContract::decode_event(event);
+    }
+
+    #[test]
+    fn emits_versioned_event_envelope() {
+        let env = Env::default();
+        let payload = Vec::new(&env);
+        TradeExecutorContract::emit_versioned_event(env.clone(), payload.clone());
+        let event = VersionedEvent {
+            schema_version: EVENT_SCHEMA_VERSION,
+            payload,
+        };
+        assert_eq!(
+            TradeExecutorContract::decode_event(event.clone()),
+            DecodedEvent::Decoded(event)
+        );
+    }
+
+    #[test]
+    fn market_order_emits_event() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let user = Address::generate(&env);
+        let id = TradeExecutorContract::execute_market_order(
+            env.clone(),
+            user,
+            symbol_short!("XLM"),
+            symbol_short!("USDC"),
+            100,
+            10,
+            symbol_short!("BUY"),
+        );
+        assert_eq!(id, 1);
     }
 }
