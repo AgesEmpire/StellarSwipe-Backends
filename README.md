@@ -936,3 +936,6 @@ MIT
 
 <!-- handsoff-issue-1628 -->
 - #1628: Scope account event pagination to wallet and network
+
+<!-- handsoff-issue-1629 -->
+- #1629: Write signal ingestion results through a transactional outbox
