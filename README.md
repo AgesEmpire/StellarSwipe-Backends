@@ -939,3 +939,6 @@ MIT
 
 <!-- handsoff-issue-1625 -->
 - #1625: Apply backpressure when asynchronous processing queues grow
+
+<!-- handsoff-issue-1626 -->
+- #1626: Expose task progress for long-running backend operations
