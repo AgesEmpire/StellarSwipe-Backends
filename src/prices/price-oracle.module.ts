@@ -10,6 +10,7 @@ import { SdexPriceProvider } from './providers/sdex-price.provider';
 import { CoinGeckoPriceProvider } from './providers/coingecko-price.provider';
 import { StellarExpertPriceProvider } from './providers/stellar-expert-price.provider';
 import { HttpRetryModule } from '../http/http.module';
+import { PriceRefreshConcurrencyService } from './refresh/price-refresh-concurrency.service';
 import {
   PRICE_ORACLE_OPTIONS,
   PRICE_ORACLE_PROVIDER,
@@ -59,8 +60,9 @@ function resolveStrategyProvider(
     SdexPriceProvider,
     CoinGeckoPriceProvider,
     StellarExpertPriceProvider,
+    PriceRefreshConcurrencyService,
   ],
-  exports: [PriceOracleService],
+  exports: [PriceOracleService, PriceRefreshConcurrencyService],
 })
 export class PriceOracleModule {
   /**

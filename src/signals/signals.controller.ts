@@ -31,6 +31,7 @@ import { IdempotencyInterceptor } from '../common/interceptors/idempotency.inter
 import { RequireIdempotencyKeyGuard } from '../common/guards/require-idempotency-key.guard';
 import { RequireScopes } from '../api-keys/decorators/require-scopes.decorator';
 import { ApiKeyScope } from '../api-keys/enums/api-key-scope.enum';
+import { ProviderIngestionQuotaInterceptor } from './quota/provider-ingestion-quota.interceptor';
 
 @Controller('signals')
 @UseInterceptors(IdempotencyInterceptor)
@@ -49,10 +50,16 @@ export class SignalsController {
    * Returns 400 if the header is missing, 409 if a concurrent duplicate is detected.
    *
    * Issue #861 — idempotency key support
+   *
+   * Issue #1622 — per-provider ingestion quota. Every response carries
+   * X-RateLimit-Limit/-Remaining/-Reset; once the quota is used up the
+   * request gets 429 with Retry-After and a body naming the limit and
+   * reset time. Idempotent replays do not consume quota.
    */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(RequireIdempotencyKeyGuard)
+  @UseInterceptors(ProviderIngestionQuotaInterceptor)
   @RequireScopes(ApiKeyScope.SIGNALS_WRITE)
   async createSignal(
     @Body() body: CreateSignalDto,

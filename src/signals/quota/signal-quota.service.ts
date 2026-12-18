@@ -1,4 +1,4 @@
-import { Injectable, Logger, TooManyRequestsException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Inject } from '@nestjs/common';
 import { Cache } from 'cache-manager';
@@ -39,7 +39,7 @@ export class SignalQuotaService {
 
   /**
    * Check and increment quota for a provider.
-   * Throws TooManyRequestsException when quota is exceeded.
+   * Throws a 429 HttpException (with resetAt and retryAfter) when quota is exceeded.
    */
   async checkAndConsume(
     providerId: string,
@@ -57,12 +57,19 @@ export class SignalQuotaService {
         this.logger.warn(
           `Quota exceeded for provider ${providerId} (tier=${tier}): ${current}/${config.limit}`,
         );
-        throw new TooManyRequestsException({
-          message: 'errors.QUOTA_EXCEEDED',
-          resetAt: resetAt.toISOString(),
-          used: current,
-          limit: config.limit,
-        });
+        // @nestjs/common has no TooManyRequestsException; constructing one
+        // threw a TypeError (500) instead of returning 429 (#1622).
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            message: 'errors.QUOTA_EXCEEDED',
+            resetAt: resetAt.toISOString(),
+            retryAfter: Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000)),
+            used: current,
+            limit: config.limit,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
 
       const next = current + 1;
