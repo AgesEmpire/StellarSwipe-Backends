@@ -11,7 +11,6 @@ import { JwtService } from '@nestjs/jwt';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import { Keypair } from '@stellar/stellar-sdk';
-import * as crypto from 'crypto';
 import { VerifySignatureDto } from './dto/verify-signature.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
@@ -25,6 +24,11 @@ import { EmailService } from '../email/email.service';
 import { PasswordHasherService } from './password/password-hasher.service';
 import { User } from '../users/entities/user.entity';
 import { Request } from 'express';
+import {
+  IssuedWalletChallenge,
+  WalletChallengeRejectedError,
+  WalletChallengeService,
+} from './wallet-challenge/wallet-challenge.service';
 
 @Injectable()
 export class AuthService {
@@ -48,26 +52,29 @@ export class AuthService {
     private sessionFingerprintService: SessionFingerprintService,
     private emailService: EmailService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    private walletChallenges: WalletChallengeService,
     @Optional() passwordHasher?: PasswordHasherService,
   ) {
     this.passwordHasher = passwordHasher ?? new PasswordHasherService();
   }
 
-  async generateChallenge(publicKey: string): Promise<{ message: string }> {
-    const nonce = crypto.randomBytes(32).toString('hex');
-    const message = `Sign this message to authenticate with StellarSwipe: ${nonce}`;
-
-    // Store challenge in Redis with 5 min TTL
-    await this.cacheManager.set(`auth_challenge:${publicKey}`, message, 300000); // 300s = 5m. Check if cache manager expects ms or s.
-
-    return { message };
+  /**
+   * Issues a wallet sign-in challenge bound to this server's Stellar network
+   * (#1613) and persisted with an expiry (#1614). `network`, when supplied by
+   * the client, must name the server's network or the request is rejected.
+   */
+  async generateChallenge(
+    publicKey: string,
+    network?: string,
+  ): Promise<IssuedWalletChallenge> {
+    return this.walletChallenges.issue(publicKey, network);
   }
 
   async verifySignature(
     dto: VerifySignatureDto,
     req?: Request,
   ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-    const { publicKey, signature, message } = dto;
+    const { publicKey, signature, message, network } = dto;
 
     // 0. Reject outright if the account is currently locked out
     if (await this.isAccountLocked(publicKey)) {
@@ -77,57 +84,39 @@ export class AuthService {
       );
     }
 
-    // 1. Retrieve challenge from Redis
-    const storedMessage = await this.cacheManager.get<string>(
-      `auth_challenge:${publicKey}`,
-    );
-
-    if (!storedMessage) {
-      if (req)
-        await this.authAuditService.logLoginFailed(
-          req,
-          'Challenge expired or not found',
-        );
-      await this.recordFailedAttempt(publicKey);
-      throw new UnauthorizedException(
-        'Challenge expired or not found. Please request a new challenge.',
-      );
-    }
-
-    if (storedMessage !== message) {
-      if (req)
-        await this.authAuditService.logLoginFailed(req, 'Message mismatch');
-      await this.recordFailedAttempt(publicKey);
-      throw new UnauthorizedException(
-        'Message mismatch. Please sign the correct challenge.',
-      );
-    }
-
-    // 2. Verify signature
+    // 1. The signed text must name this account and this server's network,
+    // and agree with the network the client says it is on. This rejects
+    // challenges signed for another network before any state is touched.
     try {
-      const keypair = Keypair.fromPublicKey(publicKey);
-      const isValid = keypair.verify(
+      this.walletChallenges.assertBound(publicKey, message, network);
+    } catch (error) {
+      throw await this.rejectVerification(publicKey, error, req);
+    }
+
+    // 2. Verify the signature before redeeming, so an unsigned request can't
+    // burn someone else's challenge.
+    let isValid = false;
+    try {
+      isValid = Keypair.fromPublicKey(publicKey).verify(
         Buffer.from(message),
         Buffer.from(signature, 'base64'),
       );
-
-      if (!isValid) {
-        if (req)
-          await this.authAuditService.logLoginFailed(req, 'Invalid signature');
-        throw new UnauthorizedException('Invalid signature');
-      }
-    } catch (error) {
-      if (req)
-        await this.authAuditService.logLoginFailed(
-          req,
-          'Signature verification failed',
-        );
+    } catch {
+      isValid = false;
+    }
+    if (!isValid) {
+      if (req) await this.authAuditService.logLoginFailed(req, 'Invalid signature');
       await this.recordFailedAttempt(publicKey);
       throw new UnauthorizedException('Signature verification failed');
     }
 
-    // 3. Clear challenge after successful verification (prevent replay)
-    await this.cacheManager.del(`auth_challenge:${publicKey}`);
+    // 3. Atomically mark the challenge used. Expiry is enforced here, and only
+    // one concurrent verification can succeed (prevents replay).
+    try {
+      await this.walletChallenges.consume(publicKey, message);
+    } catch (error) {
+      throw await this.rejectVerification(publicKey, error, req);
+    }
 
     // Successful verification: clear any accumulated failed-attempt count
     await this.resetFailedAttempts(publicKey);
@@ -256,6 +245,31 @@ export class AuthService {
 
     // Uniform response: never disclose whether prior sessions existed.
     return { success: true };
+  }
+
+  /**
+   * Audits and counts a challenge rejection and returns the client-facing
+   * error. Specific reasons go to the audit log only; clients get one of two
+   * generic messages.
+   */
+  private async rejectVerification(
+    publicKey: string,
+    error: unknown,
+    req?: Request,
+  ): Promise<Error> {
+    if (!(error instanceof WalletChallengeRejectedError)) return error as Error;
+
+    if (req) await this.authAuditService.logLoginFailed(req, `Challenge rejected: ${error.reason}`);
+    await this.recordFailedAttempt(publicKey);
+
+    if (error.reason === 'network_mismatch') {
+      return new UnauthorizedException(
+        'Challenge was not issued for this Stellar network. Request a new challenge on the correct network.',
+      );
+    }
+    return new UnauthorizedException(
+      'Challenge expired, already used, or not found. Please request a new challenge.',
+    );
   }
 
   private async isAccountLocked(publicKey: string): Promise<boolean> {
