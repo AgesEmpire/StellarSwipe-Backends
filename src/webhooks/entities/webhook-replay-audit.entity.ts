@@ -8,6 +8,8 @@ import {
 
 export type WebhookReplayOutcome = 'queued' | 'denied' | 'duplicate';
 
+export type WebhookReplayAccessBasis = 'owner' | 'operator';
+
 /**
  * Append-only record of a manually initiated webhook replay. Rows are never
  * updated or deleted; the database rejects both via a trigger.
@@ -37,6 +39,10 @@ export class WebhookReplayAudit {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   reason?: string;
+
+  /** Why the requester was allowed to act: subscription owner or operator role (#1616). */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  accessBasis?: WebhookReplayAccessBasis | null;
 
   @CreateDateColumn()
   createdAt!: Date;

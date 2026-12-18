@@ -3,6 +3,7 @@ import {
   Logger,
   BadRequestException,
   InternalServerErrorException,
+  Optional,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { ExecuteTradeDto } from '../dto/execute-trade.dto';
@@ -16,6 +17,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Trade, TradeStatus } from '../entities/trade.entity';
 import { TradeSagaService } from '../saga/trade-saga.service';
+import {
+  EligibilityEvidenceBuilder,
+  EligibilityReasonCode,
+  reasonCodesForValidationErrors,
+} from '../execution-eligibility/signal-execution-eligibility';
+import { SignalExecutionEligibilityRecorder } from '../execution-eligibility/signal-execution-eligibility.recorder';
 
 export enum OrderType {
   MARKET = 'market',
@@ -73,11 +80,20 @@ export class TradeExecutionOrchestratorService {
     private readonly complianceEngine: ComplianceRuleEngineService,
     private readonly txBuilder: SorobanTransactionBuilderService,
     private readonly tradeSagaService: TradeSagaService,
+    @Optional()
+    private readonly eligibilityRecorder?: SignalExecutionEligibilityRecorder,
   ) {}
 
   async orchestrate(intent: TradeIntent): Promise<OrchestratorResult> {
     const traceId = uuidv4();
     const stages: StageLog[] = [];
+    // Evidence for the execution eligibility decision (#1621), captured as
+    // the checks run and persisted once the decision is made.
+    const eligibility = new EligibilityEvidenceBuilder(
+      intent.userId,
+      intent.signalId,
+      traceId,
+    ).setRequest(intent);
 
     this.logger.log(
       `[${traceId}] Orchestrating trade for user=${intent.userId} signal=${intent.signalId} source=${intent.source ?? 'gesture'}`,
@@ -88,13 +104,16 @@ export class TradeExecutionOrchestratorService {
       const { signal, userBalance } = await this.runStage(
         stages,
         'account_validation',
-        () => this.validateAccountState(intent, traceId),
+        () => this.validateAccountState(intent, traceId, eligibility),
       );
 
       // ── Stage 2: Risk checks ─────────────────────────────────────────────────
       await this.runStage(stages, 'risk_checks', () =>
-        this.runRiskChecks(intent, signal, userBalance, traceId),
+        this.runRiskChecks(intent, signal, userBalance, traceId, eligibility),
       );
+
+      // Eligibility is decided here: everything after is execution, not eligibility.
+      await this.eligibilityRecorder?.recordSafely(eligibility.eligible());
 
       // ── Stage 3: Order type selection ────────────────────────────────────────
       const orderType = await this.runStage(stages, 'order_type_selection', () =>
@@ -205,6 +224,11 @@ export class TradeExecutionOrchestratorService {
 
       this.logger.error(`[${traceId}] Orchestration error: ${message}`);
 
+      if (!eligibility.isDecided()) {
+        const failedStage = stages.find((s) => s.status === 'failed')?.stage ?? 'eligibility';
+        await this.eligibilityRecorder?.recordSafely(eligibility.ineligible(failedStage));
+      }
+
       return {
         success: false,
         traceId,
@@ -220,26 +244,57 @@ export class TradeExecutionOrchestratorService {
   private async validateAccountState(
     intent: TradeIntent,
     traceId: string,
+    eligibility: EligibilityEvidenceBuilder,
   ): Promise<{ signal: SignalData; userBalance: UserBalance }> {
     const isDuplicate = await this.riskManager.checkDuplicateTrade(
       intent.userId,
       intent.signalId,
     );
+    eligibility.setInput('account', { duplicatePendingTrade: isDuplicate });
     if (isDuplicate) {
+      eligibility.fail('duplicate_check', [EligibilityReasonCode.DUPLICATE_PENDING_TRADE]);
       throw new BadRequestException(
         'A pending trade already exists for this signal',
       );
     }
 
     const signal = await this.fetchSignalData(intent.signalId);
+    eligibility.setInput('signal', {
+      id: signal.id,
+      status: signal.status,
+      expiresAt: signal.expiresAt,
+      entryPrice: signal.entryPrice,
+      limitPrice: signal.limitPrice ?? null,
+      baseAsset: signal.baseAsset,
+      counterAsset: signal.counterAsset,
+    });
 
     const userBalance = await this.fetchUserBalance(intent.userId);
+    eligibility.setInput('account', {
+      availableBalance: userBalance.available,
+      lockedBalance: userBalance.locked,
+    });
 
-    await this.complianceEngine.evaluateTrade({
-      userId: intent.userId,
-      amount: intent.amount,
-      asset: signal.baseAsset,
-      counterAsset: signal.counterAsset,
+    let compliance: any;
+    try {
+      compliance = await this.complianceEngine.evaluateTrade({
+        userId: intent.userId,
+        amount: intent.amount,
+        asset: signal.baseAsset,
+        counterAsset: signal.counterAsset,
+      });
+    } catch (err) {
+      const body: any = (err as any)?.getResponse?.() ?? {};
+      eligibility.setInput('compliance', {
+        outcome: 'rejected',
+        decisionId: body?.decisionId ?? null,
+      });
+      eligibility.fail('compliance', [EligibilityReasonCode.COMPLIANCE_REJECTED]);
+      throw err;
+    }
+    eligibility.setInput('compliance', {
+      outcome: compliance?.outcome ?? 'approved',
+      decisionId: compliance?.decisionId ?? null,
     });
 
     const validation = await this.riskManager.validateTrade(
@@ -247,7 +302,13 @@ export class TradeExecutionOrchestratorService {
       signal,
       userBalance,
     );
+    eligibility.setInput('validation', {
+      isValid: validation.isValid,
+      errorCount: validation.errors?.length ?? 0,
+      warningCount: validation.warnings?.length ?? 0,
+    });
     if (!validation.isValid) {
+      eligibility.fail('risk_validation', reasonCodesForValidationErrors(validation.errors));
       this.logger.warn(
         `[${traceId}] Validation failed for user=${intent.userId}: ${validation.errors.join(', ')}`,
       );
@@ -265,6 +326,7 @@ export class TradeExecutionOrchestratorService {
     signal: SignalData,
     userBalance: UserBalance,
     traceId: string,
+    eligibility?: EligibilityEvidenceBuilder,
   ): Promise<void> {
     try {
       await this.velocityRiskManager.validateTrade(
@@ -279,8 +341,11 @@ export class TradeExecutionOrchestratorService {
         0,
         parseFloat(userBalance.available),
       );
+      eligibility?.setInput('velocityRisk', { passed: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Risk check failed';
+      eligibility?.setInput('velocityRisk', { passed: false });
+      eligibility?.fail('velocity_risk', [EligibilityReasonCode.VELOCITY_RISK_BLOCKED]);
       this.logger.warn(`[${traceId}] Risk check blocked trade: ${msg}`);
       throw new BadRequestException(`Risk check failed: ${msg}`);
     }

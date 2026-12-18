@@ -6,6 +6,9 @@ import { ConfigService } from '@nestjs/config';
 import { Trade } from './entities/trade.entity';
 import { CopyPolicyModule } from './copy-policy/copy-policy.module';
 import { PositionLifecycleModule } from './position-lifecycle/position-lifecycle.module';
+import { SettlementStatusModule } from './settlement-status/settlement-status.module';
+import { TradeQuoteModule } from './quotes/trade-quote.module';
+import { SignalExecutionEligibilityModule } from './execution-eligibility/signal-execution-eligibility.recorder';
 import { AdvancedOrder } from './entities/advanced-order.entity';
 import { TradesController } from './trades.controller';
 import { AdvancedOrdersController } from './advanced-orders.controller';
@@ -67,6 +70,9 @@ import { AuthorizationModule } from '../authorization/authorization.module';
   imports: [
     CopyPolicyModule,
     PositionLifecycleModule,
+    SettlementStatusModule,
+    TradeQuoteModule,
+    SignalExecutionEligibilityModule,
     CqrsModule,
     TypeOrmModule.forFeature([Trade, AdvancedOrder, Signal, TradeSagaEntity]),
     RiskManagerModule,

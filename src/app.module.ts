@@ -85,6 +85,7 @@ import { AdminAnalyticsModule } from './admin/analytics/admin-analytics.module';
 import { AdminModule } from './admin/admin.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { WebhookDeliveryReplayModule } from './webhooks/replay/webhook-delivery-replay.module';
 import { OutboxModule } from './outbox/outbox.module';
 import { SecurityAuditModule } from './audit-log/security/security-audit.module';
 import { DrModule } from './disaster-recovery/dr.module';
@@ -389,6 +390,7 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     AdminModule,
     MonitoringModule,
     WebhooksModule,
+    WebhookDeliveryReplayModule,
     OutboxModule,
     SecurityAuditModule,
     DrModule,

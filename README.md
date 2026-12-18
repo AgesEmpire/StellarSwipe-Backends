@@ -933,3 +933,15 @@ MIT
 
 <!-- handsoff-issue-1416 -->
 - #1416: Rate-limit credential recovery by account and network source
+
+<!-- handsoff-issue-1612 -->
+- #1612: Add finality-aware settlement status for submitted transactions
+
+<!-- handsoff-issue-1616 -->
+- #1616: Add per-subscription webhook delivery replay controls
+
+<!-- handsoff-issue-1618 -->
+- #1618: Return quote-source fallback details in trade quote responses
+
+<!-- handsoff-issue-1621 -->
+- #1621: Record signal execution eligibility at decision time
