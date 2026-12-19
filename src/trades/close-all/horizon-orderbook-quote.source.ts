@@ -47,7 +47,8 @@ export class HorizonOrderbookQuoteSource implements CloseQuoteSource {
         bestPrice: fill.bestPrice,
         averagePrice: fill.averagePrice,
         sufficientLiquidity: fill.sufficientLiquidity,
-        source: `horizon-orderbook:${this.stellarConfig.horizonUrl}`,
+        // Public label only: the Horizon URL is internal network detail (#1618).
+        source: 'horizon-orderbook',
         asOf: new Date().toISOString(),
       };
     } catch (error) {
