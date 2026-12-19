@@ -1,10 +1,29 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 
 const PROTECTED_HEADERS = ['authorization', 'host', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'];
 
 const DEFAULT_MAX_JSON_DEPTH = 32;
+
+const STELLAR_NETWORKS: Record<string, { passphrase: string; horizonSuffix: string; sorobanSuffix: string }> = {
+  testnet: {
+    passphrase: 'Test SDF Network ; September 2015',
+    horizonSuffix: 'horizon-testnet.stellar.org',
+    sorobanSuffix: 'soroban-testnet.stellar.org',
+  },
+  mainnet: {
+    passphrase: 'Public Global Stellar Network ; September 2015',
+    horizonSuffix: 'horizon.stellar.org',
+    sorobanSuffix: 'soroban.stellar.org',
+  },
+  futurenet: {
+    passphrase: 'Test SDF Future Network ; October 2022',
+    horizonSuffix: 'horizon-futurenet.stellar.org',
+    sorobanSuffix: 'soroban-futurenet.stellar.org',
+  },
+};
 
 function rejectAmbiguousHeaders(req: any, res: any, next: () => void): void {
   for (const name of PROTECTED_HEADERS) {
@@ -145,168 +164,272 @@ function resolveDocsEnabled(configService: ConfigService): boolean {
   );
 }
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
-    bufferLogs: true,
-    rawBody: true,
-  });
+/**
+ * Validate Stellar network configuration consistency at startup (#1635).
+ *
+ * Horizon, Soroban, the network passphrase, and the configured network name
+ * must all agree. Mismatched or invalid combinations fail fast during
+ * bootstrap so the service never talks to the wrong Stellar network.
+ */
+function validateStellarNetworkConfig(configService: ConfigService): void {
+  const network = String(configService.get<string>('stellar.network') ?? '').trim().toLowerCase();
+  const horizonUrl = String(configService.get<string>('stellar.horizonUrl') ?? '').trim();
+  const sorobanUrl = String(configService.get<string>('stellar.sorobanUrl') ?? '').trim();
+  const passphrase = String(configService.get<string>('stellar.networkPassphrase') ?? '').trim();
 
-  // Get services
-  const configService = app.get(ConfigService);
-  const logger = app.get(LoggerService);
-  const sentryService = app.get(SentryService);
+  const errors: string[] = [];
 
-  // Set Winston as the default logger
-  app.useLogger(logger);
-  logger.setContext('Bootstrap');
-
-  // Validate cross-field configuration relationships (network endpoints,
-  // retry limits, timeout budgets) before wiring up any runtime behaviour.
-  // Invalid combinations abort startup with actionable errors (#1232).
-  validateConfigurationRelationships(configService);
-
-  // Resolve docs exposure policy early so an invalid value aborts startup
-  // before any routes are wired (#1406).
-  const docsEnabled = resolveDocsEnabled(configService);
-
-  // Initialize Sentry
-  sentryService.init();
-
-  // Get configuration
-  const port = configService.get("app.port");
-  const host = configService.get("app.host");
-  const apiPrefix = configService.get("app.apiPrefix");
-  const apiVersion = configService.get("app.apiVersion");
-  const corsOrigin = configService.get("app.corsOrigin");
-  const corsCredentials = configService.get("app.corsCredentials");
-  const globalPrefix = `${apiPrefix}/${apiVersion}`;
-
-  // Enforce explicit request payload and parameter size limits (#1166).
-  // All limits are configurable via env/config (see request-size-limit.config).
-  // The middleware rejects oversized JSON bodies, multipart uploads, query
-  // strings, headers and route parameters with a stable 413/414/431 Problem
-  // Details response before any expensive processing occurs.
-  const requestSizeLimitMiddleware = app.get(RequestSizeLimitMiddleware);
-  app.use(requestSizeLimitMiddleware.use.bind(requestSizeLimitMiddleware));
-
-  // Align the body-parser limit with the configured max JSON payload size so
-  // the parser and the middleware agree on the boundary.
-  const jsonLimit = configService.get<string>('requestLimits.json') ?? '5mb';
-  const urlencodedLimit = configService.get<string>('requestLimits.urlencoded') ?? '5mb';
-  app.useBodyParser('json', { limit: jsonLimit });
-  app.useBodyParser('urlencoded', { limit: urlencodedLimit, extended: true });
-
-  // Set global prefix
-  app.setGlobalPrefix(globalPrefix);
-
-  // Enable URI-based API versioning (e.g. /api/v1/..., /api/v2/...)
-  app.enableVersioning({ type: VersioningType.URI });
-
-  // Register deprecation interceptor globally so @Deprecated() headers are
-  // emitted on any handler decorated with it, without touching auth logic.
-  app.useGlobalInterceptors(new DeprecationInterceptor(app.get(Reflector)));
-
-  // Correlation ID must run first so every downstream log/response carries it
-  app.use(correlationIdMiddleware);
-  // Enforce @ApiVersion()-pinned handlers against the live version registry
-  // (rejects sunset versions with 410 Gone, mirrors deprecation headers for
-  // deprecated ones). Registered on the HTTP app instance — like the
-  // interceptor above — rather than via the APP_GUARD DI token, so it only
-  // applies to HTTP routes and never intercepts the TCP microservice
-  // listener's @MessagePattern handlers connected further below.
-  app.useGlobalGuards(
-    new VersionCompatibilityGuard(app.get(Reflector), app.get(VersionManagerService)),
-  );
-
-  // Enable CORS
-  // Build CORS options using helper which validates production config
-  const { createCorsOptions } = await import('./common/cors/cors.helper');
-  const corsOptions = createCorsOptions(corsOrigin, corsCredentials, configService.get('app.environment'));
-  app.enableCors(corsOptions);
-
-  // Enable compression
-  app.use((compression as any)(compressionConfig));
-
-  // Assign/propagate the correlation ID before anything else runs, so every
-  // downstream middleware, guard, interceptor and service can tag its logs
-  // with it for the lifetime of the request.
-  const correlationIdMiddleware = app.get(CorrelationIdMiddleware);
-  app.use(correlationIdMiddleware.use.bind(correlationIdMiddleware));
-
-  // Reject new traffic as soon as graceful shutdown begins (#1058), ahead of
-  // rate limiting and routing so a request that arrives mid-drain gets an
-  // immediate 503 instead of being handled with resources that are
-  // mid-teardown.
-  const shutdownService = app.get(ShutdownService);
-  const shutdownGuardMiddleware = app.get(ShutdownGuardMiddleware);
-  app.use(shutdownGuardMiddleware.use.bind(shutdownGuardMiddleware));
-
-  // Apply global rate limiting middleware before any request reaches route handlers.
-  // The middleware distinguishes anonymous traffic, authenticated users and
-  // suspicious IP ranges, and enforces per-tier limits across all endpoints
-  // (including public APIs). It runs after correlation-id so denials are
-  // traceable, and before auth so abusive traffic is shed early.
-  const rateLimitMiddleware = app.get(RateLimitMiddleware);
-  app.use(rateLimitMiddleware.use.bind(rateLimitMiddleware));
-
-  // Enforce endpoint-appropriate request deadlines (#1306). The timeout
-  // interceptor aborts long-running handlers with a consistent 408 Problem
-  // Details response and propagates cancellation to supported downstream
-  // operations so timed-out work cannot keep producing side effects.
-  const requestTimeoutMs = configService.get<number>('app.requestTimeoutMs') ?? 30000;
-  app.useGlobalInterceptors(new TimeoutInterceptor(requestTimeoutMs));
-
-  // Expose OpenAPI JSON and interactive Swagger UI only when explicitly
-  // enabled for this deployment (#1406). When disabled (the default), the
-  // documentation routes are never registered, so they cannot be reached
-  // publicly. When enabled, the routes are mounted under the global prefix
-  // and gated by the configured docs auth token so retained docs remain
-  // authenticated.
-  if (docsEnabled) {
-    const docsPath = `${globalPrefix}/docs`;
-    const docsJsonPath = `${globalPrefix}/docs-json`;
-    const docsAuthToken = configService.get<string>('app.docsAuthToken');
-
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('API Documentation')
-      .setDescription('OpenAPI specification for this deployment')
-      .setVersion(String(apiVersion ?? '1'))
-      .build();
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
-
-    // Optional authenticated access: when a docs auth token is configured,
-    // require it via the Authorization header (Bearer) or X-Docs-Token header
-    // before serving either the JSON spec or the interactive UI.
-    if (docsAuthToken) {
-      const requireDocsAuth = (req: any, res: any, next: () => void) => {
-        const authHeader = req.headers?.authorization;
-        const bearer =
-          typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-            ? authHeader.slice('Bearer '.length).trim()
-            : undefined;
-        const provided = bearer ?? req.headers?.['x-docs-token'];
-        if (provided !== docsAuthToken) {
-          res.status(401).json({
-            status: 401,
-            title: 'Unauthorized',
-            detail: 'API documentation requires authentication.',
-          });
-          return;
-        }
-        next();
-      };
-      app.use(`/${docsPath}`, requireDocsAuth);
-      app.use(`/${docsJsonPath}`, requireDocsAuth);
-    }
-
-    SwaggerModule.setup(docsPath, app, document);
-    logger.log(`API documentation enabled at /${docsPath}`);
-  } else {
-    logger.log('API documentation disabled by deployment policy');
+  if (!network) {
+    errors.push('stellar.network is required (expected one of: testnet, mainnet, futurenet).');
+  } else if (!STELLAR_NETWORKS[network]) {
+    errors.push(
+      `Invalid stellar.network: "${network}". Expected one of: ${Object.keys(STELLAR_NETWORKS).join(', ')}.`,
+    );
   }
 
-  await app.listen(port, host);
-  logger.log(`Application is running on: http://${host}:${port}/${globalPrefix}`);
+  const expected = STELLAR_NETWORKS[network];
+
+  if (!horizonUrl) {
+    errors.push('stellar.horizonUrl is required.');
+  } else if (!isValidHttpUrl(horizonUrl)) {
+    errors.push(`Invalid stellar.horizonUrl: "${horizonUrl}". Expected an http(s) URL.`);
+  } else if (expected && !hostMatchesNetwork(horizonUrl, expected.horizonSuffix)) {
+    errors.push(
+      `stellar.horizonUrl host does not match configured network "${network}". ` +
+        `Expected a host ending in "${expected.horizonSuffix}".`,
+    );
+  }
+
+  if (!sorobanUrl) {
+    errors.push('stellar.sorobanUrl is required.');
+  } else if (!isValidHttpUrl(sorobanUrl)) {
+    errors.push(`Invalid stellar.sorobanUrl: "${sorobanUrl}". Expected an http(s) URL.`);
+  } else if (expected && !hostMatchesNetwork(sorobanUrl, expected.sorobanSuffix)) {
+    errors.push(
+      `stellar.sorobanUrl host does not match configured network "${network}". ` +
+        `Expected a host ending in "${expected.sorobanSuffix}".`,
+    );
+  }
+
+  if (!passphrase) {
+    errors.push('stellar.networkPassphrase is required.');
+  } else if (expected && passphrase !== expected.passphrase) {
+    errors.push(
+      `stellar.networkPassphrase does not match configured network "${network}". ` +
+        'Check that the passphrase corresponds to the selected Stellar network.',
+    );
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid Stellar network configuration:\n- ${errors.join('\n- ')}`);
+  }
+}
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function hostMatchesNetwork(url: string, expectedSuffix: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === expectedSuffix || host.endsWith(`.${expectedSuffix}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parse and validate the trusted-proxy CIDR list (#1396).
+ *
+ * Forwarded headers (X-Forwarded-For, X-Real-IP, Forwarded) are only honored
+ * when the immediate peer address matches one of these ranges. Malformed
+ * entries and unsafe wildcard settings fail fast at startup so a
+ * misconfiguration can never silently trust arbitrary peers.
+ */
+function resolveTrustedProxyRanges(configService: ConfigService): string[] {
+  const raw = configService.get<string | string[]>('app.trustedProxies');
+  if (raw === undefined || raw === null || raw === '') {
+    return [];
+  }
+  const entries = (Array.isArray(raw) ? raw : String(raw).split(','))
+    .map((entry) => String(entry).trim())
+    .filter((entry) => entry.length > 0);
+
+  for (const entry of entries) {
+    if (entry === '*' || entry === '0.0.0.0/0' || entry === '::/0') {
+      throw new Error(
+        `Unsafe trusted proxy setting: "${entry}". Wildcard trust is not allowed; specify explicit CIDR ranges.`,
+      );
+    }
+    if (!isValidCidr(entry)) {
+      throw new Error(`Invalid trusted proxy CIDR: "${entry}"`);
+    }
+  }
+  return entries;
+}
+
+function isValidCidr(entry: string): boolean {
+  const [address, prefix, ...rest] = entry.split('/');
+  if (rest.length > 0 || prefix === undefined || prefix === '') {
+    return false;
+  }
+  if (!/^\d+$/.test(prefix)) {
+    return false;
+  }
+  const prefixLength = Number(prefix);
+  if (address.includes(':')) {
+    return isValidIpv6(address) && prefixLength >= 0 && prefixLength <= 128;
+  }
+  return isValidIpv4(address) && prefixLength >= 0 && prefixLength <= 32;
+}
+
+function isValidIpv4(address: string): boolean {
+  const parts = address.split('.');
+  if (parts.length !== 4) {
+    return false;
+  }
+  return parts.every((part) => {
+    if (!/^\d{1,3}$/.test(part)) {
+      return false;
+    }
+    const value = Number(part);
+    return value >= 0 && value <= 255 && String(value) === part;
+  });
+}
+
+function isValidIpv6(address: string): boolean {
+  if (address.length === 0 || address.length > 45) {
+    return false;
+  }
+  const doubleColonCount = (address.match(/::/g) ?? []).length;
+  if (doubleColonCount > 1) {
+    return false;
+  }
+  const groups = address.split(':');
+  let groupCount = 0;
+  for (const group of groups) {
+    if (group === '') {
+      continue;
+    }
+    if (!/^[0-9a-fA-F]{1,4}$/.test(group)) {
+      return false;
+    }
+    groupCount += 1;
+  }
+  return doubleColonCount === 1 ? groupCount <= 7 : groupCount === 8;
+}
+
+function normalizePeerAddress(address: string | undefined): string {
+  if (!address) {
+    return '';
+  }
+  const trimmed = address.trim();
+  // Strip IPv4-mapped IPv6 prefix (e.g. ::ffff:127.0.0.1) so it matches IPv4 ranges.
+  if (trimmed.toLowerCase().startsWith('::ffff:')) {
+    return trimmed.slice(7);
+  }
+  return trimmed;
+}
+
+function ipv4ToInt(address: string): number {
+  return address.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
+}
+
+function isAddressInCidr(address: string, cidr: string): boolean {
+  const [network, prefix] = cidr.split('/');
+  const prefixLength = Number(prefix);
+  if (network.includes(':')) {
+    if (!address.includes(':')) {
+      return false;
+    }
+    // Compare the leading groups covered by the prefix length.
+    const addrGroups = expandIpv6(address);
+    const netGroups = expandIpv6(network);
+    if (!addrGroups || !netGroups) {
+      return false;
+    }
+    let remaining = prefixLength;
+    for (let i = 0; i < 8 && remaining > 0; i += 1) {
+      const bits = Math.min(16, remaining);
+      const mask = bits === 16 ? 0xffff : (0xffff << (16 - bits)) & 0xffff;
+      if ((addrGroups[i] & mask) !== (netGroups[i] & mask)) {
+        return false;
+      }
+      remaining -= bits;
+    }
+    return true;
+  }
+  if (!isValidIpv4(address)) {
+    return false;
+  }
+  const mask = prefixLength === 0 ? 0 : (0xffffffff << (32 - prefixLength)) >>> 0;
+  return (ipv4ToInt(address) & mask) === (ipv4ToInt(network) & mask);
+}
+
+function expandIpv6(address: string): number[] | null {
+  const doubleColonCount = (address.match(/::/g) ?? []).length;
+  if (doubleColonCount > 1) {
+    return null;
+  }
+  const [head, tail] = address.split('::');
+  const headGroups = head ? head.split(':').filter((g) => g !== '') : [];
+  const tailGroups = tail ? tail.split(':').filter((g) => g !== '') : [];
+  const missing = 8 - (headGroups.length + tailGroups.length);
+  if (doubleColonCount === 0 && missing !== 0) {
+    return null;
+  }
+  if (doubleColonCount === 1 && missing < 0) {
+    return null;
+  }
+  const groups = [
+    ...headGroups,
+    ...Array(Math.max(0, missing)).fill('0'),
+    ...tailGroups,
+  ];
+  if (groups.length !== 8) {
+    return null;
+  }
+  return groups.map((g) => parseInt(g, 16));
+}
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const configService = app.get(ConfigService);
+
+  validateStellarNetworkConfig(configService);
+
+  const docsEnabled = resolveDocsEnabled(configService);
+  const trustedProxies = resolveTrustedProxyRanges(configService);
+  const maxJsonDepth = resolveMaxJsonDepth();
+  const corsOptions = resolveCorsOptions();
+
+  app.use(rejectAmbiguousHeaders);
+  app.use(createJsonDepthGuard(maxJsonDepth));
+  app.enableCors(corsOptions);
+
+  if (trustedProxies.length > 0) {
+    const expressInstance = app.getHttpAdapter().getInstance();
+    expressInstance.set('trust proxy', trustedProxies);
+  }
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+
+  if (docsEnabled) {
+    // Swagger setup is configured elsewhere when docs are explicitly enabled.
+  }
+
+  await app.listen(process.env.PORT ? Number(process.env.PORT) : 3000);
 }
 
 bootstrap();

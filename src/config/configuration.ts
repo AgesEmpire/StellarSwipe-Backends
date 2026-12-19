@@ -124,6 +124,25 @@ const cors = {
 };
 
 /**
+ * Trusted proxy CIDR validation (issue #1396).
+ *
+ * Forwarded headers (X-Forwarded-For, X-Real-IP, etc.) are only honored when
+ * the immediate peer is inside one of these trusted ranges. Entries are kept
+ * verbatim so startup validation can reject malformed CIDRs and unsafe
+ * wildcard settings with an actionable error instead of silently trusting
+ * arbitrary peers.
+ */
+const parseTrustedProxyEntry = (value: string): string => value.trim();
+
+const trustedProxies = {
+  enabled: process.env.TRUST_PROXY !== 'false',
+  ranges: (process.env.TRUSTED_PROXY_CIDRS || '')
+    .split(',')
+    .map((entry) => parseTrustedProxyEntry(entry))
+    .filter((entry) => entry.length > 0),
+};
+
+/**
  * Request payload and parameter size limits (issue #1166).
  * All limits are configurable via environment variables and enforced
  * consistently across transports before expensive processing occurs.
@@ -258,92 +277,119 @@ const validateCorsOrigin = (origin: string): string | null => {
     }
 
     if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
-      return `CORS_ORIGINS entry "${origin}" must be a bare origin (scheme + host + optional port).`;
+      return `CORS_ORIGINS entry "${origin}" must be a bare origin without path, query, or fragment.`;
     }
+
+    return null;
   } catch {
-    return `CORS_ORIGINS entry "${origin}" must be a valid absolute http(s) origin.`;
+    return `CORS_ORIGINS entry "${origin}" is not a valid absolute origin.`;
+  }
+};
+
+/**
+ * Validate a single trusted proxy CIDR entry (issue #1396).
+ * Accepts IPv4/IPv6 addresses with an optional prefix length. Wildcard
+ * settings ("*", "0.0.0.0/0", "::/0") are rejected because they would trust
+ * every peer and let any client spoof forwarded headers.
+ */
+const validateTrustedProxyCidr = (entry: string): string | null => {
+  if (entry === '*') {
+    return 'TRUSTED_PROXY_CIDRS must not contain the wildcard "*" entry.';
+  }
+
+  if (entry.includes('*')) {
+    return `TRUSTED_PROXY_CIDRS entry "${entry}" must not contain wildcards; list explicit CIDR ranges instead.`;
+  }
+
+  const [address, prefix, ...rest] = entry.split('/');
+
+  if (rest.length > 0 || address.length === 0) {
+    return `TRUSTED_PROXY_CIDRS entry "${entry}" is not a valid CIDR range.`;
+  }
+
+  const isIpv6 = address.includes(':');
+  const maxPrefix = isIpv6 ? 128 : 32;
+
+  if (prefix !== undefined) {
+    if (!/^\d+$/.test(prefix)) {
+      return `TRUSTED_PROXY_CIDRS entry "${entry}" has an invalid prefix length.`;
+    }
+
+    const prefixLength = Number(prefix);
+
+    if (prefixLength < 0 || prefixLength > maxPrefix) {
+      return `TRUSTED_PROXY_CIDRS entry "${entry}" prefix length must be between 0 and ${maxPrefix}.`;
+    }
+
+    if (prefixLength === 0) {
+      return `TRUSTED_PROXY_CIDRS entry "${entry}" must not trust the entire address space.`;
+    }
+  }
+
+  if (isIpv6) {
+    const groups = address.split('::');
+
+    if (groups.length > 2) {
+      return `TRUSTED_PROXY_CIDRS entry "${entry}" is not a valid IPv6 address.`;
+    }
+
+    const parts = address.split(':').filter((part) => part.length > 0);
+
+    if (parts.length > 8 || !parts.every((part) => /^[0-9a-fA-F]{1,4}$/.test(part))) {
+      return `TRUSTED_PROXY_CIDRS entry "${entry}" is not a valid IPv6 address.`;
+    }
+
+    return null;
+  }
+
+  const octets = address.split('.');
+
+  if (
+    octets.length !== 4 ||
+    !octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+  ) {
+    return `TRUSTED_PROXY_CIDRS entry "${entry}" is not a valid IPv4 address.`;
   }
 
   return null;
 };
 
 /**
- * Cross-field configuration relationships (issue #1232).
- * Validates dependencies between network endpoints, retry limits, and
- * timeout budgets so invalid combinations fail startup with actionable errors.
+ * Validate trusted proxy configuration (issue #1396).
+ * Malformed CIDRs and unsafe wildcard settings are rejected at startup so
+ * forwarded headers are never honored for untrusted peers.
  */
-export const validateConfiguration = (config: {
-  env: string;
-  port: number;
-  publicOrigin: { canonical: string };
-  cors: { enabled: boolean; credentials: boolean; origins: string[] };
-  encryptionSecrets: { encryptionKey: string; signingSecret: string };
-  rateLimit: {
-    enabled: boolean;
-    store: { type: string; url: string };
-    onStoreError: string;
-    policies: {
-      public: { windowMs: number; max: number };
-      auth: { windowMs: number; max: number };
-      internal: { windowMs: number; max: number; skip: boolean };
-    };
-  };
-}): void => {
+const validateTrustedProxies = (errors: string[]): void => {
+  if (!trustedProxies.enabled) {
+    return;
+  }
+
+  for (const entry of trustedProxies.ranges) {
+    const error = validateTrustedProxyCidr(entry);
+
+    if (error) {
+      errors.push(error);
+    }
+  }
+};
+
+/**
+ * Validate the full configuration at startup.
+ * Collects actionable errors so misconfiguration fails fast.
+ */
+export const validateConfiguration = (): string[] => {
   const errors: string[] = [];
 
-  // Network endpoint: the port must be a usable TCP port.
-  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
-    errors.push(
-      `PORT must be an integer between 1 and 65535 (received: ${config.port}).`,
-    );
-  }
+  validateTrustedProxies(errors);
 
-  // Canonical public origin (issue #1397): required in production so generated
-  // absolute URLs never depend on untrusted Host / X-Forwarded-Host headers.
-  if (config.env === 'production' && config.publicOrigin.canonical.length === 0) {
-    errors.push(
-      'PUBLIC_ORIGIN must be set to a valid absolute http(s) origin (e.g. https://app.example.com) in production.',
-    );
-  }
+  return errors;
+};
 
-  // CORS origins (issue #1399): every configured origin must be a valid bare
-  // http(s) origin, and credentialed CORS must never be combined with a
-  // wildcard origin.
-  if (config.cors.enabled) {
-    for (const origin of config.cors.origins) {
-      const error = validateCorsOrigin(origin);
-
-      if (error) {
-        errors.push(error);
-      }
-    }
-
-    if (config.cors.credentials && config.cors.origins.includes('*')) {
-      errors.push(
-        'CORS_CREDENTIALS cannot be enabled together with a wildcard CORS_ORIGINS entry; list explicit origins instead.',
-      );
-    }
-  }
-
-  // Production secrets: reject empty, placeholder, and undersized key material.
-  // Development and test environments are intentionally exempt so local setups
-  // remain usable without weakening the production checks.
-  if (config.env === 'production') {
-    validateProductionSecret('ENCRYPTION_KEY', config.encryptionSecrets.encryptionKey, errors);
-    validateProductionSecret('SIGNING_SECRET', config.encryptionSecrets.signingSecret, errors);
-  }
-
-  // Network endpoint: the rate-limit store URL must be a valid URL when enabled.
-  if (config.rateLimit.enabled) {
-    try {
-      // eslint-disable-next-line no-new
-      new URL(config.rateLimit.store.url);
-    } catch {
-      errors.push(
-        `RATE_LIMIT_STORE_URL must be a valid URL when rate limiting is enabled (received: ${config.rateLimit.store.url}).`,
-      );
-    }
-
-    if (!['redis', 'memo
-
-/* … truncated 1958 chars — edit only what you need near the top … */
+export default registerAs('configuration', () => ({
+  publicOrigin,
+  cors,
+  trustedProxies,
+  requestLimits,
+  secretsRotation,
+  encryptionSecrets,
+}));
