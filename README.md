@@ -945,3 +945,39 @@ MIT
 
 <!-- handsoff-issue-1621 -->
 - #1621: Record signal execution eligibility at decision time
+
+<!-- handsoff-issue-1624 -->
+- #1624: Deduplicate queued work by domain event identity
+
+<!-- handsoff-issue-1625 -->
+- #1625: Apply backpressure when asynchronous processing queues grow
+
+<!-- handsoff-issue-1626 -->
+- #1626: Expose task progress for long-running backend operations
+
+<!-- handsoff-issue-1627 -->
+- #1627: Map Horizon and Soroban failures to stable domain error codes
+
+<!-- handsoff-issue-1628 -->
+- #1628: Scope account event pagination to wallet and network
+
+<!-- handsoff-issue-1629 -->
+- #1629: Write signal ingestion results through a transactional outbox
+
+<!-- handsoff-issue-1630 -->
+- #1630: Precompute leaderboard aggregates without blocking API requests
+
+<!-- handsoff-issue-1631 -->
+- #1631: Use fixed-precision decimal arithmetic for trade calculations
+
+<!-- handsoff-issue-1634 -->
+- #1634: Checkpoint Soroban contract event indexing by ledger range
+
+<!-- handsoff-issue-1636 -->
+- #1636: Authorize WebSocket subscriptions against wallet ownership
+
+<!-- handsoff-issue-1637 -->
+- #1637: Audit backend trade state transitions with correlation identifiers
+
+<!-- handsoff-issue-1638 -->
+- #1638: Persist Soroban simulation resource estimates on trade intents
