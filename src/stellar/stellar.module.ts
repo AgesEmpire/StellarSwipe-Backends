@@ -33,6 +33,10 @@ import { ClaimableBalanceModule } from './claimable-balance/claimable-balance.mo
 import { SponsoredReservesModule } from './sponsored-reserves/sponsored-reserves.module';
 import { HorizonExceptionFilter } from './errors/horizon-error.filter';
 import { HttpRetryModule } from '../http/http.module';
+import { BACKFILL_FETCHER } from './backfill/backfill.types';
+import { StellarBackfillController } from './backfill/stellar-backfill.controller';
+import { StellarBackfillFetcher } from './backfill/stellar-backfill.fetcher';
+import { StellarBackfillService } from './backfill/stellar-backfill.service';
 
 @Module({
   imports: [
@@ -52,9 +56,11 @@ import { HttpRetryModule } from '../http/http.module';
     SponsoredReservesModule,
     HttpRetryModule,
   ],
-  controllers: [TrustlineController, HorizonStreamController],
+  controllers: [TrustlineController, HorizonStreamController, StellarBackfillController],
   providers: [
     StellarConfigService,
+    { provide: BACKFILL_FETCHER, useClass: StellarBackfillFetcher },
+    StellarBackfillService,
     ReserveCalculatorService,
     SequenceAllocationService,
     AccountManagerService,
@@ -80,6 +86,7 @@ import { HttpRetryModule } from '../http/http.module';
     ReserveCalculatorService,
     HorizonStreamService,
     EventProcessorService,
+    StellarBackfillService,
     StellarIntegrationService,
     StellarProviderService,
     HorizonEndpointSelectorService,
