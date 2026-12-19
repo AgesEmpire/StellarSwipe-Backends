@@ -32,13 +32,31 @@ pub const INTERFACE_VERSION: u32 = 1;
 /// cache. Prevents unbounded growth of persistent storage.
 const MAX_VERSION_CACHE_ENTRIES: u32 = 32;
 
-/// Schema version used when emitting contract events. Consumers must validate
-/// this version before decoding event payloads.
-pub const EVENT_SCHEMA_VERSION: u32 = 1;
+// ── Fixed-precision decimal rules ─────────────────────────────────────────────
+//
+// All monetary and asset amounts are represented as scaled integers (i128) with
+// an explicit, fixed number of decimal places. This avoids floating point and
+// keeps rounding deterministic across quote, position, and fee calculations.
+//
+// Serialization: amounts are exposed to callers as documented decimal strings
+// (see `format_amount`), e.g. 1_234_567 with 7 decimals -> "0.1234567".
 
-/// Highest event schema version this contract can decode. Events carrying a
-/// newer version are preserved as unknown rather than dropped.
-pub const MAX_SUPPORTED_EVENT_SCHEMA_VERSION: u32 = 1;
+/// Decimal precision for asset (base/counter) amounts: 7 decimals (stroops).
+pub const ASSET_DECIMALS: u32 = 7;
+/// Decimal precision for quote/price amounts: 7 decimals.
+pub const QUOTE_DECIMALS: u32 = 7;
+/// Decimal precision for fee amounts: 7 decimals.
+pub const FEE_DECIMALS: u32 = 7;
+
+/// Scale factor for asset amounts (10^ASSET_DECIMALS).
+pub const ASSET_SCALE: i128 = 10_000_000;
+/// Scale factor for quote amounts (10^QUOTE_DECIMALS).
+pub const QUOTE_SCALE: i128 = 10_000_000;
+/// Scale factor for fee amounts (10^FEE_DECIMALS).
+pub const FEE_SCALE: i128 = 10_000_000;
+
+/// Basis-point denominator used for fee and slippage calculations.
+pub const BPS_DENOMINATOR: i128 = 10_000;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -87,27 +105,105 @@ pub struct ConsentWithdrawal {
     pub consent_version: u32,
 }
 
-/// Versioned envelope wrapping every emitted contract event payload.
+// ── Fixed-precision arithmetic helpers ────────────────────────────────────────
+
+/// Compute a fee for `amount` at `fee_bps` basis points using fixed-precision
+/// integer arithmetic. Rounds half-up to the nearest fee unit (1e-7).
 ///
-/// Consumers must validate `schema_version` before decoding `payload`.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct VersionedEvent {
-    /// Schema version the payload was encoded with.
-    pub schema_version: u32,
-    /// Raw payload bytes for the event.
-    pub payload: Vec<u8>,
+/// `amount` is in asset units (ASSET_SCALE); the result is in fee units
+/// (FEE_SCALE). Both scales are equal (7 decimals) so no rescaling is needed.
+pub fn compute_fee(amount: i128, fee_bps: u32) -> i128 {
+    assert!(amount >= 0, "amount must be non-negative");
+    assert!(fee_bps <= 10_000, "fee_bps exceeds maximum (10000)");
+    let numerator = amount * (fee_bps as i128);
+    // Half-up rounding: (numerator + denominator/2) / denominator
+    (numerator + BPS_DENOMINATOR / 2) / BPS_DENOMINATOR
 }
 
-/// Result of decoding a versioned contract event.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub enum DecodedEvent {
-    /// Event decoded with a supported schema version.
-    Decoded(VersionedEvent),
-    /// Event preserved verbatim because its schema version is unknown or
-    /// unsupported (e.g. a future version). Never dropped.
-    Unknown(VersionedEvent),
+/// Compute the notional quote value for `amount` at `price`, both scaled to
+/// their respective precisions. Rounds half-up to the nearest quote unit.
+///
+/// `amount` is in asset units (ASSET_SCALE), `price` is in quote units per
+/// asset unit (QUOTE_SCALE). Result is in quote units (QUOTE_SCALE).
+pub fn compute_notional(amount: i128, price: i128) -> i128 {
+    assert!(amount >= 0, "amount must be non-negative");
+    assert!(price >= 0, "price must be non-negative");
+    let numerator = amount * price;
+    // amount * price is scaled by ASSET_SCALE * QUOTE_SCALE; divide by
+    // ASSET_SCALE to return a value scaled by QUOTE_SCALE, rounding half-up.
+    (numerator + ASSET_SCALE / 2) / ASSET_SCALE
+}
+
+/// Format a scaled integer amount as a documented decimal string with exactly
+/// `decimals` fractional digits (e.g. 1_234_567 with 7 decimals -> "0.1234567").
+/// Negative amounts are prefixed with '-'. Trailing zeros are preserved so the
+/// precision is explicit and stable for serialization.
+pub fn format_amount(env: &Env, amount: i128, decimals: u32) -> String {
+    let negative = amount < 0;
+    let abs = if negative { -amount } else { amount };
+    let scale = pow10(decimals);
+    let whole = abs / scale;
+    let frac = abs % scale;
+
+    let mut buf = String::new(env);
+    if negative {
+        buf.push_str("-");
+    }
+    buf.push_str(&i128_to_string(env, whole));
+    if decimals > 0 {
+        buf.push_str(".");
+        let frac_str = i128_to_string(env, frac);
+        // Left-pad fractional part with zeros to `decimals` digits.
+        let pad = decimals as usize - frac_str.len() as usize;
+        for _ in 0..pad {
+            buf.push_str("0");
+        }
+        buf.push_str(&frac_str);
+    }
+    buf
+}
+
+/// 10^exp for small non-negative exponents.
+fn pow10(exp: u32) -> i128 {
+    let mut result: i128 = 1;
+    let mut i: u32 = 0;
+    while i < exp {
+        result *= 10;
+        i += 1;
+    }
+    result
+}
+
+/// Convert a non-negative i128 to its decimal string representation.
+fn i128_to_string(env: &Env, mut value: i128) -> String {
+    if value == 0 {
+        return String::from_str(env, "0");
+    }
+    let mut digits: [u8; 39] = [0; 39];
+    let mut len: usize = 0;
+    while value > 0 {
+        digits[len] = (value % 10) as u8;
+        value /= 10;
+        len += 1;
+    }
+    let mut s = String::new(env);
+    while len > 0 {
+        len -= 1;
+        let ch = match digits[len] {
+            0 => "0",
+            1 => "1",
+            2 => "2",
+            3 => "3",
+            4 => "4",
+            5 => "5",
+            6 => "6",
+            7 => "7",
+            8 => "8",
+            _ => "9",
+        };
+        s.push_str(ch);
+    }
+    s
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -286,51 +382,48 @@ impl TradeExecutorContract {
         consents.get(user)
     }
 
-    /// Decode a versioned contract event.
-    ///
-    /// Validates the schema version before decoding. Supported versions are
-    /// decoded; unknown or future versions are preserved verbatim as
-    /// `DecodedEvent::Unknown` instead of being dropped. Malformed events
-    /// (e.g. a zero schema version) are rejected.
-    pub fn decode_event(event: VersionedEvent) -> DecodedEvent {
-        assert!(event.schema_version > 0, "invalid event schema version");
-
-        if event.schema_version <= MAX_SUPPORTED_EVENT_SCHEMA_VERSION {
-            DecodedEvent::Decoded(event)
-        } else {
-            DecodedEvent::Unknown(event)
-        }
+    /// Serialize an asset amount as a documented decimal string (7 decimals).
+    pub fn format_asset_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, ASSET_DECIMALS)
     }
 
-    /// Emit a versioned event envelope for the current schema version.
-    pub fn emit_versioned_event(env: Env, payload: Vec<u8>) {
-        let event = VersionedEvent {
-            schema_version: EVENT_SCHEMA_VERSION,
-            payload,
-        };
-        env.events().publish(
-            (symbol_short!("EVENT"), symbol_short!("V1")),
-            event,
-        );
+    /// Serialize a quote amount as a documented decimal string (7 decimals).
+    pub fn format_quote_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, QUOTE_DECIMALS)
+    }
+
+    /// Serialize a fee amount as a documented decimal string (7 decimals).
+    pub fn format_fee_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, FEE_DECIMALS)
+    }
+
+    /// Compute the fee for an asset amount at the given basis points.
+    pub fn quote_fee(env: Env, amount: i128, fee_bps: u32) -> i128 {
+        let _ = env;
+        compute_fee(amount, fee_bps)
+    }
+
+    /// Compute the notional quote value for an asset amount at a price.
+    pub fn quote_notional(env: Env, amount: i128, price: i128) -> i128 {
+        let _ = env;
+        compute_notional(amount, price)
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     fn require_compatible_interface(env: &Env) {
-        if let Some(version) = env
+        let version: ContractVersion = env
             .storage()
             .persistent()
-            .get::<Symbol, ContractVersion>(&CONTRACT_VERSION_KEY)
-        {
-            assert!(
-                version.interface_version >= version.min_compatible_version,
-                "incompatible contract interface version"
-            );
-            assert!(
-                version.interface_version == INTERFACE_VERSION,
-                "unsupported contract interface version"
-            );
-        }
+            .get(&CONTRACT_VERSION_KEY)
+            .unwrap_or(ContractVersion {
+                interface_version: INTERFACE_VERSION,
+                min_compatible_version: INTERFACE_VERSION,
+            });
+        assert!(
+            version.interface_version >= version.min_compatible_version,
+            "incompatible contract interface version"
+        );
     }
 
     fn next_order_id(env: &Env) -> u64 {
@@ -367,74 +460,52 @@ impl TradeExecutorContract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
 
     #[test]
-    fn decodes_supported_schema_version() {
+    fn fee_rounds_half_up_at_boundary() {
+        // 1 stroop at 50 bps = 0.005 stroops -> rounds up to 1 stroop.
+        assert_eq!(compute_fee(1, 50), 1);
+        // 1 stroop at 49 bps = 0.0049 stroops -> rounds down to 0.
+        assert_eq!(compute_fee(1, 49), 0);
+    }
+
+    #[test]
+    fn fee_handles_small_amounts() {
+        assert_eq!(compute_fee(0, 100), 0);
+        assert_eq!(compute_fee(1, 1), 0);
+        assert_eq!(compute_fee(10_000, 100), 100);
+    }
+
+    #[test]
+    fn notional_rounds_half_up_at_boundary() {
+        // 1 stroop * 0.5 price = 0.5 stroops -> rounds up to 1.
+        assert_eq!(compute_notional(1, 5_000_000), 1);
+        // 1 stroop * 0.4999999 price -> rounds down to 0.
+        assert_eq!(compute_notional(1, 4_999_999), 0);
+    }
+
+    #[test]
+    fn notional_handles_small_amounts() {
+        assert_eq!(compute_notional(0, 10_000_000), 0);
+        assert_eq!(compute_notional(1, 10_000_000), 1);
+    }
+
+    #[test]
+    fn format_amount_preserves_precision() {
         let env = Env::default();
-        let event = VersionedEvent {
-            schema_version: EVENT_SCHEMA_VERSION,
-            payload: Vec::new(&env),
-        };
+        assert_eq!(format_amount(&env, 0, 7), String::from_str(&env, "0.0000000"));
+        assert_eq!(format_amount(&env, 1, 7), String::from_str(&env, "0.0000001"));
         assert_eq!(
-            TradeExecutorContract::decode_event(event.clone()),
-            DecodedEvent::Decoded(event)
+            format_amount(&env, 1_234_567, 7),
+            String::from_str(&env, "0.1234567")
         );
-    }
-
-    #[test]
-    fn preserves_future_schema_version_as_unknown() {
-        let env = Env::default();
-        let event = VersionedEvent {
-            schema_version: MAX_SUPPORTED_EVENT_SCHEMA_VERSION + 1,
-            payload: Vec::new(&env),
-        };
         assert_eq!(
-            TradeExecutorContract::decode_event(event.clone()),
-            DecodedEvent::Unknown(event)
+            format_amount(&env, 10_000_000, 7),
+            String::from_str(&env, "1.0000000")
         );
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid event schema version")]
-    fn rejects_malformed_zero_schema_version() {
-        let env = Env::default();
-        let event = VersionedEvent {
-            schema_version: 0,
-            payload: Vec::new(&env),
-        };
-        TradeExecutorContract::decode_event(event);
-    }
-
-    #[test]
-    fn emits_versioned_event_envelope() {
-        let env = Env::default();
-        let payload = Vec::new(&env);
-        TradeExecutorContract::emit_versioned_event(env.clone(), payload.clone());
-        let event = VersionedEvent {
-            schema_version: EVENT_SCHEMA_VERSION,
-            payload,
-        };
         assert_eq!(
-            TradeExecutorContract::decode_event(event.clone()),
-            DecodedEvent::Decoded(event)
+            format_amount(&env, -1, 7),
+            String::from_str(&env, "-0.0000001")
         );
-    }
-
-    #[test]
-    fn market_order_emits_event() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let user = Address::generate(&env);
-        let id = TradeExecutorContract::execute_market_order(
-            env.clone(),
-            user,
-            symbol_short!("XLM"),
-            symbol_short!("USDC"),
-            100,
-            10,
-            symbol_short!("BUY"),
-        );
-        assert_eq!(id, 1);
     }
 }

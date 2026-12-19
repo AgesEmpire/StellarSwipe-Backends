@@ -62,6 +62,7 @@ describe('AuthService.validatePassword (hash cost upgrades)', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any, // WalletChallengeService
       hasher,
     );
   });
@@ -157,6 +158,7 @@ describe('AuthService.validatePassword (hash cost upgrades)', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any, // WalletChallengeService
     );
     expect((fallback as any).passwordHasher.rounds).toBe(10);
   });

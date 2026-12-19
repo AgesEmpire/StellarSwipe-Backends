@@ -22,6 +22,8 @@ import { SignalPerformance } from './entities/signal-performance.entity';
 import { AnalyzeSignalDecayJob } from './decay-analysis/jobs/analyze-signal-decay.job';
 import { CacheModule } from '../cache/cache.module';
 import { SignalQuotaService } from './quota/signal-quota.service';
+import { ProviderIngestionQuotaService } from './quota/provider-ingestion-quota.service';
+import { ProviderIngestionQuotaInterceptor } from './quota/provider-ingestion-quota.interceptor';
 import { SignalStatusSubscriber } from '../common/subscribers/signal-status.subscriber';
 import { SignalSourceAttribution } from './attribution/signal-source-attribution.entity';
 import { SignalSourceAttributionService } from './attribution/signal-source-attribution.service';
@@ -29,6 +31,9 @@ import { SignalSourceAttributionController } from './attribution/signal-source-a
 import { SignalCorrectionEvent } from './corrections/signal-correction-event.entity';
 import { SignalCorrectionService } from './corrections/signal-correction.service';
 import { SignalCorrectionController } from './corrections/signal-correction.controller';
+import { ProviderPerformanceWindowSnapshot } from './performance-snapshots/provider-performance-window-snapshot.entity';
+import { ProviderPerformanceSnapshotService } from './performance-snapshots/provider-performance-snapshot.service';
+import { GenerateProviderPerformanceSnapshotsJob } from './performance-snapshots/generate-provider-performance-snapshots.job';
 
 @Module({
   imports: [
@@ -42,6 +47,7 @@ import { SignalCorrectionController } from './corrections/signal-correction.cont
       SignalPerformance,
       SignalSourceAttribution,
       SignalCorrectionEvent,
+      ProviderPerformanceWindowSnapshot,
     ]),
     CacheModule,
     BullModule.registerQueueAsync({
@@ -76,9 +82,13 @@ import { SignalCorrectionController } from './corrections/signal-correction.cont
     SdexPriceService,
     AnalyzeSignalDecayJob,
     SignalQuotaService,
+    ProviderIngestionQuotaService,
+    ProviderIngestionQuotaInterceptor,
     SignalStatusSubscriber,
     SignalSourceAttributionService,
     SignalCorrectionService,
+    ProviderPerformanceSnapshotService,
+    GenerateProviderPerformanceSnapshotsJob,
   ],
   controllers: [
     SignalsController,
@@ -94,8 +104,10 @@ import { SignalCorrectionController } from './corrections/signal-correction.cont
     SignalPerformanceService,
     SdexPriceService,
     SignalQuotaService,
+    ProviderIngestionQuotaService,
     SignalSourceAttributionService,
     SignalCorrectionService,
+    ProviderPerformanceSnapshotService,
     TypeOrmModule,
   ],
 })

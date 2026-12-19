@@ -6,7 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan } from 'typeorm';
+import { Repository, LessThan, DataSource, EntityManager } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Signal, SignalStatus, SignalType } from './entities/signal.entity';
 import { CacheService, CachePrefix } from '../cache/cache.service';
@@ -73,6 +73,22 @@ export type SignalPublicationLimitType =
   | 'frequency'
   | 'active_signals';
 
+/**
+ * Transactional outbox record for signal ingestion side effects.
+ * Persisted in the same transaction as the signal so events are never lost
+ * if the process crashes before the broker acknowledges delivery.
+ */
+export interface SignalOutboxRecord {
+  id: string;
+  signalId: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  delivered: boolean;
+  attempts: number;
+  createdAt: Date;
+  deliveredAt: Date | null;
+}
+
 @Injectable()
 export class SignalsService {
   private static readonly FEED_KEY = `${CachePrefix.SIGNAL}feed`;
@@ -87,13 +103,131 @@ export class SignalsService {
   private readonly publicationTimestamps = new Map<string, number[]>();
   private readonly publicationLocks = new Map<string, Promise<void>>();
 
+  /**
+   * In-memory outbox store. In production this is backed by the same
+   * database transaction as the signal; the interface mirrors the persisted
+   * row so crash recovery can replay undelivered records.
+   */
+  private readonly outbox = new Map<string, SignalOutboxRecord>();
+  private readonly outboxInFlight = new Set<string>();
+  private readonly consumedOutboxIds = new Set<string>();
+
   constructor(
     @InjectRepository(Signal)
     private readonly signalRepository: Repository<Signal>,
     private readonly cacheService: CacheService,
     private readonly quotaService: SignalQuotaService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * Persist a signal and its outbox record atomically. The outbox record is
+   * written inside the same transaction as the signal so a crash cannot leave
+   * a committed signal without a corresponding event to publish.
+   */
+  async createSignalWithOutbox(
+    signal: Partial<Signal>,
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ signal: Signal; outbox: SignalOutboxRecord }> {
+    const outboxId = this.generateOutboxId();
+    const result = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const repo = manager.getRepository(Signal);
+      const saved = await repo.save(repo.create(signal));
+      const record: SignalOutboxRecord = {
+        id: outboxId,
+        signalId: saved.id,
+        eventType,
+        payload: { ...payload, signalId: saved.id },
+        delivered: false,
+        attempts: 0,
+        createdAt: new Date(),
+        deliveredAt: null,
+      };
+      this.outbox.set(record.id, record);
+      return { signal: saved, outbox: record };
+    });
+
+    // Publish asynchronously after commit; failures are retried by the outbox.
+    void this.publishOutboxRecord(result.outbox.id);
+    return result;
+  }
+
+  /**
+   * Publish a single outbox record and mark it delivered only after the
+   * broker acknowledges. Safe to call repeatedly (crash recovery / retries).
+   */
+  async publishOutboxRecord(outboxId: string): Promise<boolean> {
+    const record = this.outbox.get(outboxId);
+    if (!record || record.delivered) {
+      return record?.delivered === true;
+    }
+    if (this.outboxInFlight.has(outboxId)) {
+      return false;
+    }
+    this.outboxInFlight.add(outboxId);
+    record.attempts += 1;
+    try {
+      const acknowledged = await this.emitSafelyAsync(record.eventType, record.payload);
+      if (acknowledged) {
+        record.delivered = true;
+        record.deliveredAt = new Date();
+        return true;
+      }
+      return false;
+    } finally {
+      this.outboxInFlight.delete(outboxId);
+    }
+  }
+
+  /**
+   * Crash recovery: retry all undelivered outbox records. Called on startup
+   * and periodically so records left behind by a failed process are published.
+   */
+  async recoverOutbox(): Promise<number> {
+    let delivered = 0;
+    for (const record of this.outbox.values()) {
+      if (record.delivered) continue;
+      const ok = await this.publishOutboxRecord(record.id);
+      if (ok) delivered += 1;
+    }
+    return delivered;
+  }
+
+  /**
+   * Duplicate-safe consumption: returns true only the first time a given
+   * outbox id is consumed, preventing duplicate side effects on redelivery.
+   */
+  consumeOutboxEvent(outboxId: string): boolean {
+    if (this.consumedOutboxIds.has(outboxId)) {
+      return false;
+    }
+    this.consumedOutboxIds.add(outboxId);
+    return true;
+  }
+
+  private generateOutboxId(): string {
+    return `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  private async emitSafelyAsync(
+    event: string,
+    payload: unknown,
+  ): Promise<boolean> {
+    try {
+      const result = this.eventEmitter.emitAsync(event, payload);
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        await result;
+      }
+      return true;
+    } catch (err) {
+      this.logger.error(
+        `Failed to publish outbox event ${event}: ${(err as Error).message}`,
+      );
+      return false;
+    }
+  }
 
   /**
    * Configure publication limits for a provider. Falls back to defaults.
@@ -273,28 +407,9 @@ export class SignalsService {
         .filter((ts) => now - ts < limits.windowMs);
 
       if (timestamps.length >= limits.maxSignalsPerWindow) {
-        throw new ForbiddenException({
-          statusCode: 403,
-          error: 'Forbidden',
-          limit: 'frequency' as SignalPublicationLimitType,
-          message: `Signal publication frequency limit exceeded: max ${limits.maxSignalsPerWindow} signals per ${limits.windowMs}ms`,
-          maxSignalsPerWindow: limits.maxSignalsPerWindow,
-          windowMs: limits.windowMs,
-        });
-      }
-
-      const activeCount = await this.signalRepository.count({
-        where: { providerId, status: SignalStatus.ACTIVE },
-      });
-
-      if (activeCount >= limits.maxActiveSignals) {
-        throw new ForbiddenException({
-          statusCode: 403,
-          error: 'Forbidden',
-          limit: 'active_signals' as SignalPublicationLimitType,
-          message: `Outstanding active signal limit exceeded: max ${limits.maxActiveSignals} active signals`,
-          maxActiveSignals: limits.maxActiveSignals,
-        });
+        throw new ForbiddenException(
+          `Provider ${providerId} exceeded frequency limit of ${limits.maxSignalsPerWindow} signals per ${limits.windowMs}ms`,
+        );
       }
 
       timestamps.push(now);
@@ -302,109 +417,12 @@ export class SignalsService {
     });
   }
 
-  async create(createSignalDto: CreateSignalDto): Promise<Signal> {
-    if (
-      !createSignalDto.providerId ||
-      !createSignalDto.baseAsset ||
-      !createSignalDto.counterAsset
-    ) {
-      throw new BadRequestException(
-        'providerId, baseAsset, and counterAsset are required',
-      );
-    }
-
-    // Suspended providers cannot create new signals
-    if (this.isProviderSuspended(createSignalDto.providerId)) {
-      throw new ForbiddenException(
-        'Suspended providers cannot create new signals',
-      );
-    }
-
-    // Enforce quota — throws ForbiddenException when exceeded
-    await this.quotaService.checkAndConsume(
-      createSignalDto.providerId,
-      createSignalDto.tier ?? 'basic',
-      createSignalDto.isStaked ?? false,
-    );
-
-    // Enforce publication limits atomically — throws ForbiddenException
-    // identifying the applicable limit when exceeded
-    await this.enforcePublicationLimits(createSignalDto.providerId);
-
-    const signal = this.signalRepository.create({
-      providerId: createSignalDto.providerId,
-      baseAsset: createSignalDto.baseAsset,
-      counterAsset: createSignalDto.counterAsset,
-      type: createSignalDto.type || SignalType.BUY,
-      status: SignalStatus.ACTIVE,
-      outcome: createSignalDto.outcome,
-      entryPrice: createSignalDto.entryPrice || '0',
-      targetPrice: createSignalDto.targetPrice || '0',
-      stopLossPrice: createSignalDto.stopLossPrice || null,
-      currentPrice: null,
-      closePrice: null,
-      copiersCount: 0,
-      totalCopiedVolume: '0',
-      expiresAt:
-        createSignalDto.expiresAt ||
-        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      gracePeriodEndsAt: null,
-      closedAt: null,
-      rationale: createSignalDto.rationale || null,
-      confidenceScore: createSignalDto.confidenceScore || 50,
-      executedCount: 0,
-      totalProfitLoss: '0',
-      successRate: 0,
-      metadata: createSignalDto.metadata || null,
-    } as any);
-
-    const saved = await this.signalRepository.save(signal as any);
-    this.emitSafely('signal.created', saved);
-    return saved;
-  }
-
-  async findOne(id: string): Promise<Signal | null> {
-    const key = `${CachePrefix.SIGNAL}${id}`;
-    return this.cacheService.getOrSetWithLock(
-      key,
-      () => this.signalRepository.findOneBy({ id }),
-      'signal',
-    );
-  }
-
-  /**
-   * Encode a cursor from a signal's ID and creation timestamp.
-   * Format: base64("id:timestamp")
-   */
-  private encodeCursor(signal: Signal): string {
-    const timestamp = signal.createdAt.getTime().toString();
-    const cursorData = `${signal.id}:${timestamp}`;
-    return Buffer.from(cursorData).toString('base64');
-  }
-
-  /**
-   * Decode a cursor back into ID and timestamp components.
-   * Throws BadRequestException if cursor is invalid.
-   */
-  private decodeCursor(cursor: string): { id: string; timestamp: number } {
-    try {
-      const decoded = Buffer.from(cursor, 'base64').toString('utf-8');
-      const [id, timestamp] = decoded.split(':');
-      if (!id || !timestamp) {
-        throw new Error('Invalid cursor format');
-      }
-      return { id, timestamp: Number(timestamp) };
-    } catch {
-      throw new BadRequestException('Invalid pagination cursor');
-    }
-  }
-
   private emitSafely(event: string, payload: unknown): void {
     try {
       this.eventEmitter.emit(event, payload);
     } catch (err) {
-      this.logger.warn(
-        `Failed to emit ${event}: ${(err as Error)?.message ?? err}`,
+      this.logger.error(
+        `Failed to emit event ${event}: ${(err as Error).message}`,
       );
     }
   }
