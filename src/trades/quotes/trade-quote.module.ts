@@ -1,5 +1,6 @@
 import { Controller, Get, Module, Query, UseGuards } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsNumber, IsPositive, IsString, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -7,6 +8,9 @@ import { RequireScopes } from '../../api-keys/decorators/require-scopes.decorato
 import { ApiKeyScope } from '../../api-keys/enums/api-key-scope.enum';
 import { StellarConfigService } from '../../config/stellar.service';
 import { HorizonOrderbookTradeQuoteSource, HorizonRecentTradesQuoteSource } from './horizon-quote.sources';
+import { QuoteSnapshot } from './entities/quote-snapshot.entity';
+import { QuoteSnapshotController } from './quote-snapshot.controller';
+import { QuoteSnapshotService } from './quote-snapshot.service';
 import {
   QuoteSide,
   TRADE_QUOTE_SOURCES,
@@ -51,8 +55,11 @@ export class TradeQuoteController {
 }
 
 @Module({
-  imports: [ConfigModule],
-  controllers: [TradeQuoteController],
+  imports: [
+    ConfigModule,
+    TypeOrmModule.forFeature([QuoteSnapshot]),
+  ],
+  controllers: [TradeQuoteController, QuoteSnapshotController],
   providers: [
     StellarConfigService,
     HorizonOrderbookTradeQuoteSource,
@@ -67,7 +74,8 @@ export class TradeQuoteController {
       ) => [orderbook, recentTrades],
     },
     TradeQuoteService,
+    QuoteSnapshotService,
   ],
-  exports: [TradeQuoteService],
+  exports: [TradeQuoteService, QuoteSnapshotService],
 })
 export class TradeQuoteModule {}
