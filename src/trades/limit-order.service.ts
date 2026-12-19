@@ -8,6 +8,8 @@ import { SdexService } from '../sdex/sdex.service';
 import { SorobanService } from '../soroban/soroban.service';
 import { ConfigService } from '@nestjs/config';
 import { PlaceLimitOrderDto, LimitOrderStatusDto } from './dto/limit-order.dto';
+import { SignalExpiredException } from './exceptions/signal-expired.exception';
+import { isSignalExpired } from '../signals/expiration-window';
 
 const PRICE_STALENESS_MS = 60_000; // reject if market data older than 60 s
 
@@ -30,8 +32,8 @@ export class LimitOrderService {
     if (signal.status !== SignalStatus.ACTIVE) {
       throw new BadRequestException('Signal is no longer active');
     }
-    if (signal.expiresAt < new Date()) {
-      throw new BadRequestException('Signal has expired');
+    if (isSignalExpired(signal.expiresAt, new Date())) {
+      throw new SignalExpiredException(signal.id, signal.expiresAt);
     }
 
     // 2. Fetch live market price from SDEX

@@ -11,6 +11,8 @@ import { BadRequestException } from '@nestjs/common';
 export enum TradeFailureCode {
   /** Request or trade parameters failed validation. */
   VALIDATION_FAILED = 'TRADE_VALIDATION_FAILED',
+  /** The signal's validity window has ended. */
+  SIGNAL_EXPIRED = 'TRADE_SIGNAL_EXPIRED',
   /** A pending trade already exists for the same user and signal. */
   DUPLICATE_TRADE = 'TRADE_DUPLICATE',
   /** The wallet does not hold enough funds to cover the trade and fees. */
@@ -47,6 +49,11 @@ export const TRADE_FAILURE_CATALOG: Readonly<
   [TradeFailureCode.VALIDATION_FAILED]: {
     code: TradeFailureCode.VALIDATION_FAILED,
     message: 'The trade request is invalid.',
+    retryable: false,
+  },
+  [TradeFailureCode.SIGNAL_EXPIRED]: {
+    code: TradeFailureCode.SIGNAL_EXPIRED,
+    message: 'The signal has expired.',
     retryable: false,
   },
   [TradeFailureCode.DUPLICATE_TRADE]: {
@@ -114,6 +121,7 @@ const CLASSIFICATION_RULES: ReadonlyArray<[RegExp, TradeFailureCode]> = [
   [/compliance|sanction|kyc|aml/i, TradeFailureCode.COMPLIANCE_BLOCKED],
   [/velocity|risk limit|exposure|max position|position limit/i, TradeFailureCode.RISK_LIMIT_EXCEEDED],
   [/duplicate|already exists/i, TradeFailureCode.DUPLICATE_TRADE],
+  [/signal (?:has )?expired|expired signal/i, TradeFailureCode.SIGNAL_EXPIRED],
   [/validation|invalid|must be|required/i, TradeFailureCode.VALIDATION_FAILED],
   [/tx_failed|tx_bad_|op_[a-z_]+|rejected|transaction failed/i, TradeFailureCode.PROVIDER_REJECTED],
   [/econnrefused|econnreset|enotfound|503|502|504|unavailable|horizon|soroban|rpc|network/i, TradeFailureCode.PROVIDER_UNAVAILABLE],
@@ -168,6 +176,7 @@ export interface TradeFailureBody {
   message: string;
   retryable: boolean;
   tradeId?: string;
+  details?: Record<string, unknown>;
 }
 
 /**
@@ -179,7 +188,11 @@ export interface TradeFailureBody {
 export class TradeExecutionFailedException extends BadRequestException {
   readonly code: TradeFailureCode;
 
-  constructor(code: TradeFailureCode, tradeId?: string) {
+  constructor(
+    code: TradeFailureCode,
+    tradeId?: string,
+    details?: Record<string, unknown>,
+  ) {
     const def = getTradeFailure(code);
     const body: TradeFailureBody = {
       statusCode: 400,
@@ -188,12 +201,21 @@ export class TradeExecutionFailedException extends BadRequestException {
       message: def.message,
       retryable: def.retryable,
       ...(tradeId ? { tradeId } : {}),
+      ...(details ? { details } : {}),
     };
     super(body);
     this.code = def.code;
   }
 
-  static fromError(error: unknown, tradeId?: string): TradeExecutionFailedException {
-    return new TradeExecutionFailedException(classifyTradeFailure(error), tradeId);
+  static fromError(
+    error: unknown,
+    tradeId?: string,
+    details?: Record<string, unknown>,
+  ): TradeExecutionFailedException {
+    return new TradeExecutionFailedException(
+      classifyTradeFailure(error),
+      tradeId,
+      details,
+    );
   }
 }

@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { LimitOrderService } from './limit-order.service';
 import { TradeSide, TradeStatus } from './entities/trade.entity';
 import { SignalStatus } from '../signals/entities/signal.entity';
+import { SignalExpiredException } from './exceptions/signal-expired.exception';
 
 const mockSignal = {
   id: 'sig-1',
@@ -96,13 +97,26 @@ describe('LimitOrderService', () => {
       await expect(svc.place(baseDto)).rejects.toThrow(BadRequestException);
     });
 
-    it('throws BadRequestException when signal has expired', async () => {
+    it('throws typed SignalExpiredException when signal has expired', async () => {
       const svc = makeService({
         signalRepo: {
           findOneBy: jest.fn().mockResolvedValue({ ...mockSignal, expiresAt: new Date(Date.now() - 1000) }),
         },
       });
-      await expect(svc.place(baseDto)).rejects.toThrow(BadRequestException);
+      await expect(svc.place(baseDto)).rejects.toBeInstanceOf(SignalExpiredException);
+      await expect(svc.place(baseDto)).rejects.toMatchObject({
+        code: 'TRADE_SIGNAL_EXPIRED',
+      });
+    });
+
+    it('treats the exact expiry boundary as expired', async () => {
+      const svc = makeService({
+        signalRepo: {
+          findOneBy: jest.fn().mockResolvedValue({ ...mockSignal, expiresAt: new Date(Date.now()) }),
+        },
+      });
+      const error = await svc.place(baseDto).catch((err) => err);
+      expect(error).toBeInstanceOf(SignalExpiredException);
     });
 
     it('throws BadRequestException when market data is stale', async () => {

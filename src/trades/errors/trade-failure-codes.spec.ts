@@ -22,6 +22,7 @@ describe('Trade failure reason codes (#1527)', () => {
     expect(TradeFailureCode.INSUFFICIENT_LIQUIDITY).toBe('TRADE_INSUFFICIENT_LIQUIDITY');
     expect(TradeFailureCode.TIMEOUT).toBe('TRADE_TIMEOUT');
     expect(TradeFailureCode.PROVIDER_REJECTED).toBe('TRADE_PROVIDER_REJECTED');
+    expect(TradeFailureCode.SIGNAL_EXPIRED).toBe('TRADE_SIGNAL_EXPIRED');
   });
 
   describe('classifyTradeFailure', () => {
@@ -42,6 +43,9 @@ describe('Trade failure reason codes (#1527)', () => {
       // timeout
       ['Request timed out after 30000ms', TradeFailureCode.TIMEOUT],
       ['tx_too_late', TradeFailureCode.TIMEOUT],
+      // expiration
+      ['Signal has expired', TradeFailureCode.SIGNAL_EXPIRED],
+      ['expired signal cannot be executed', TradeFailureCode.SIGNAL_EXPIRED],
       // others
       ['Slippage tolerance exceeded', TradeFailureCode.SLIPPAGE_EXCEEDED],
       ['Velocity limit reached', TradeFailureCode.RISK_LIMIT_EXCEEDED],
@@ -97,6 +101,19 @@ describe('Trade failure reason codes (#1527)', () => {
       expect(body).not.toContain('/app/src');
       expect(body).not.toContain('tx_failed');
       expect(body).toContain(TradeFailureCode.PROVIDER_REJECTED);
+    });
+
+    it('includes optional details only when supplied', () => {
+      const ex = new TradeExecutionFailedException(
+        TradeFailureCode.SIGNAL_EXPIRED,
+        undefined,
+        { signalId: 'sig-1', expiresAt: '2026-01-01T00:00:00.000Z' },
+      );
+      expect(ex.getResponse()).toMatchObject({
+        code: 'TRADE_SIGNAL_EXPIRED',
+        details: { signalId: 'sig-1', expiresAt: '2026-01-01T00:00:00.000Z' },
+      });
+      expect(ex.getResponse()).not.toHaveProperty('tradeId');
     });
 
     it('maps a timeout failure', () => {
