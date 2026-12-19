@@ -8,15 +8,21 @@ import {
   CreateDateColumn,
 } from 'typeorm';
 import { SnapshotWindowType } from './snapshot-window';
+import { PROVIDER_PERFORMANCE_METRIC_VERSION } from './provider-performance-version';
 
 /**
  * Historical provider performance summary for one explicit UTC window
- * (#1620). Exactly one row exists per provider/window type/window start;
- * regeneration updates that row in place (see
- * ProviderPerformanceSnapshotService).
+ * (#1620). Exactly one row exists per provider/window type/window start/
+ * metric version; regeneration of the same version updates that row in
+ * place, while a new calculation version appends a new row and keeps the
+ * historical result interpretable (#1595).
  */
 @Entity('provider_performance_window_snapshots')
-@Index('UQ_provider_perf_window', ['providerId', 'windowType', 'windowStart'], { unique: true })
+@Index(
+  'UQ_provider_perf_window_version',
+  ['providerId', 'windowType', 'windowStart', 'metricVersion'],
+  { unique: true },
+)
 @Check('CHK_provider_perf_window_bounds', '"window_end" > "window_start"')
 @Check(
   'CHK_provider_perf_window_as_of',
@@ -50,6 +56,15 @@ export class ProviderPerformanceWindowSnapshot {
   /** True once asOf has reached windowEnd; the row is then final. */
   @Column({ name: 'is_complete', type: 'boolean', default: false })
   isComplete!: boolean;
+
+  /** Aggregation logic version that produced the metrics in this row. */
+  @Column({
+    name: 'metric_version',
+    type: 'varchar',
+    length: 16,
+    default: PROVIDER_PERFORMANCE_METRIC_VERSION,
+  })
+  metricVersion!: string;
 
   @Column({ name: 'signals_published', type: 'int', default: 0 })
   signalsPublished!: number;

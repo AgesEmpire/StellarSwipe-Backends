@@ -13,6 +13,7 @@ import {
 } from './provider-performance-snapshot.service';
 import { ProviderPerformanceWindowSnapshot } from './provider-performance-window-snapshot.entity';
 import { SnapshotWindowType } from './snapshot-window';
+import { PROVIDER_PERFORMANCE_METRIC_VERSION } from './provider-performance-version';
 import { GenerateProviderPerformanceSnapshotsJob } from './generate-provider-performance-snapshots.job';
 
 const PROVIDER = '11111111-1111-4111-8111-111111111111';
@@ -39,8 +40,13 @@ function signal(overrides: Partial<Signal>): Signal {
  */
 function makeSnapshotRepo() {
   const rows: ProviderPerformanceWindowSnapshot[] = [];
-  const keyOf = (r: { providerId: string; windowType: string; windowStart: Date }) =>
-    `${r.providerId}|${r.windowType}|${new Date(r.windowStart).toISOString()}`;
+  const keyOf = (r: {
+    providerId: string;
+    windowType: string;
+    windowStart: Date;
+    metricVersion: string;
+  }) =>
+    `${r.providerId}|${r.windowType}|${new Date(r.windowStart).toISOString()}|${r.metricVersion}`;
   let writes = 0;
 
   const repo = {
@@ -60,28 +66,35 @@ function makeSnapshotRepo() {
         windowEnd: new Date(p[3]),
         asOf: new Date(p[4]),
         isComplete: p[5],
-        signalsPublished: p[6],
-        signalsResolved: p[7],
-        successfulSignals: p[8],
-        failedSignals: p[9],
-        expiredSignals: p[10],
-        manuallyClosedSignals: p[11],
-        successRate: p[12],
-        avgReturnPct: p[13],
-        bestReturnPct: p[14],
-        worstReturnPct: p[15],
-        totalCopiers: p[16],
+        metricVersion: p[6],
+        signalsPublished: p[7],
+        signalsResolved: p[8],
+        successfulSignals: p[9],
+        failedSignals: p[10],
+        expiredSignals: p[11],
+        manuallyClosedSignals: p[12],
+        successRate: p[13],
+        avgReturnPct: p[14],
+        bestReturnPct: p[15],
+        worstReturnPct: p[16],
+        totalCopiers: p[17],
       } as ProviderPerformanceWindowSnapshot;
       if (incoming.windowEnd <= incoming.windowStart) throw new Error('CHK bounds');
       if (incoming.asOf < incoming.windowStart || incoming.asOf > incoming.windowEnd) {
         throw new Error('CHK as_of');
       }
       const index = rows.findIndex((r) => keyOf(r) === keyOf(incoming));
+      const now = new Date();
       if (index === -1) {
-        rows.push({ ...incoming, id: `snap-${rows.length + 1}` });
+        rows.push({
+          ...incoming,
+          id: `snap-${rows.length + 1}`,
+          generatedAt: now,
+          updatedAt: now,
+        });
         writes++;
       } else if (rows[index].asOf.getTime() < incoming.asOf.getTime()) {
-        rows[index] = { ...rows[index], ...incoming, id: rows[index].id };
+        rows[index] = { ...rows[index], ...incoming, id: rows[index].id, updatedAt: now };
         writes++;
       }
       return [];
@@ -232,6 +245,36 @@ describe('ProviderPerformanceSnapshotService (#1620)', () => {
       const metrics = aggregateSignals([], new Date(0), new Date(1));
       expect(metrics).toMatchObject({ successRate: '0.0000', avgReturnPct: null });
     });
+
+    it('produces identical metrics regardless of signal input order', () => {
+      const start = new Date('2026-03-09T00:00:00Z');
+      const asOf = new Date('2026-03-10T00:00:00Z');
+      const samples = [
+        signal({
+          id: 's1',
+          outcome: SignalOutcome.TARGET_HIT,
+          closePrice: '100.1',
+          closedAt: new Date('2026-03-09T10:00:00Z'),
+        }),
+        signal({
+          id: 's2',
+          outcome: SignalOutcome.TARGET_HIT,
+          closePrice: '100.2',
+          closedAt: new Date('2026-03-09T11:00:00Z'),
+        }),
+        signal({
+          id: 's3',
+          outcome: SignalOutcome.STOP_LOSS_HIT,
+          closePrice: '99.9',
+          closedAt: new Date('2026-03-09T12:00:00Z'),
+        }),
+      ];
+
+      const forward = aggregateSignals(samples, start, asOf);
+      const reversed = aggregateSignals([...samples].reverse(), start, asOf);
+      expect(reversed).toEqual(forward);
+      expect(aggregateSignals(samples, start, asOf)).toEqual(forward);
+    });
   });
 
   describe('generation', () => {
@@ -260,7 +303,36 @@ describe('ProviderPerformanceSnapshotService (#1620)', () => {
       expect(snap.windowStart.toISOString()).toBe('2026-03-09T00:00:00.000Z');
       expect(snap.windowEnd.toISOString()).toBe('2026-03-10T00:00:00.000Z');
       expect(snap.asOf.toISOString()).toBe('2026-03-10T00:00:00.000Z');
+      expect(snap.metricVersion).toBe(PROVIDER_PERFORMANCE_METRIC_VERSION);
+      expect(snap.generatedAt).toBeInstanceOf(Date);
+      expect(snap.updatedAt).toBeInstanceOf(Date);
       expect(snapshots.rows).toHaveLength(1);
+    });
+
+    it('appends a new row for a new calculation version without overwriting history', async () => {
+      const { service, snapshots, signalRepo } = build([resolved]);
+      const input = {
+        providerId: PROVIDER,
+        windowType: SnapshotWindowType.DAY,
+        windowStart: '2026-03-09T00:00:00Z',
+      };
+
+      const first = await service.generate(input, NOW);
+      expect(first.metricVersion).toBe(PROVIDER_PERFORMANCE_METRIC_VERSION);
+      expect(snapshots.writes).toBe(1);
+
+      // Simulate a historical row produced by an earlier calculation version
+      // at the same cut-off. The current version appends a new row instead of
+      // replacing the old result.
+      snapshots.rows[0].metricVersion = 'v0';
+      const recomputed = await service.generate(input, NOW);
+
+      expect(recomputed.id).not.toBe(first.id);
+      expect(recomputed.metricVersion).toBe(PROVIDER_PERFORMANCE_METRIC_VERSION);
+      expect(snapshots.rows).toHaveLength(2);
+      expect(snapshots.writes).toBe(2);
+      expect(signalRepo.qb.getMany).toHaveBeenCalledTimes(2);
+      expect(snapshots.rows.find((row) => row.id === first.id)?.metricVersion).toBe('v0');
     });
 
     it('is idempotent: regenerating the same provider/window does not rewrite or duplicate', async () => {
