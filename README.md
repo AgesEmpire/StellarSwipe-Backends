@@ -945,3 +945,15 @@ MIT
 
 <!-- handsoff-issue-1627 -->
 - #1627: Map Horizon and Soroban failures to stable domain error codes
+
+<!-- handsoff-issue-1628 -->
+- #1628: Scope account event pagination to wallet and network
+
+<!-- handsoff-issue-1629 -->
+- #1629: Write signal ingestion results through a transactional outbox
+
+<!-- handsoff-issue-1630 -->
+- #1630: Precompute leaderboard aggregates without blocking API requests
+
+<!-- handsoff-issue-1631 -->
+- #1631: Use fixed-precision decimal arithmetic for trade calculations
