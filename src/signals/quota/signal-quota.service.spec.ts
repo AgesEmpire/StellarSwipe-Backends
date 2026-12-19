@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { TooManyRequestsException } from '@nestjs/common';
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { SignalQuotaService } from './signal-quota.service';
 
@@ -51,9 +51,9 @@ describe('SignalQuotaService', () => {
       for (let i = 0; i < 10; i++) {
         await service.checkAndConsume('provider-3', 'basic');
       }
-      await expect(service.checkAndConsume('provider-3', 'basic')).rejects.toBeInstanceOf(
-        TooManyRequestsException,
-      );
+      const error = await service.checkAndConsume('provider-3', 'basic').catch((e) => e);
+      expect(error).toBeInstanceOf(HttpException);
+      expect(error.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
     });
 
     it('rejection message contains resetAt', async () => {
@@ -65,6 +65,7 @@ describe('SignalQuotaService', () => {
       } catch (e: any) {
         expect(e.response.resetAt).toBeDefined();
         expect(e.response.message).toBe('errors.QUOTA_EXCEEDED');
+        expect(e.response.retryAfter).toBeGreaterThanOrEqual(1);
       }
     });
 

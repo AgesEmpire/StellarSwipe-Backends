@@ -7,6 +7,7 @@ import { PriceConditionEvaluator } from './conditions/price-condition.evaluator'
 import { TimeConditionEvaluator } from './conditions/time-condition.evaluator';
 import { DataSource } from 'typeorm';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
+import { DistributedLockService } from '../common/services/distributed-lock.service';
 
 describe('ScheduledTradesService', () => {
   let service: ScheduledTradesService;
@@ -58,6 +59,21 @@ describe('ScheduledTradesService', () => {
         { provide: DataSource, useValue: dataSource },
         { provide: PriceConditionEvaluator, useValue: mockPriceEvaluator },
         { provide: TimeConditionEvaluator, useValue: mockTimeEvaluator },
+        {
+          // Pass-through lease: these tests cover schedule evaluation only;
+          // lease behaviour is covered in scheduled-trades.account-lease.spec.ts.
+          provide: DistributedLockService,
+          useValue: {
+            withLock: jest.fn(async (_key: string, _ttl: number, fn: any) => ({
+              ran: true,
+              result: await fn({
+                fencingToken: 1,
+                signal: new AbortController().signal,
+                assertCurrent: async () => undefined,
+              }),
+            })),
+          },
+        },
       ],
     }).compile();
 
