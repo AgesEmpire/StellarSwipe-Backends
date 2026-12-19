@@ -56,6 +56,10 @@ export class User {
   @Column({ nullable: true, type: 'text', transformer: encryptedColumn() })
   bio?: string;
 
+  /** URL of the user's profile avatar. */
+  @Column({ nullable: true, length: 500 })
+  avatarUrl?: string;
+
   @Column({ default: true })
   isActive!: boolean;
 
