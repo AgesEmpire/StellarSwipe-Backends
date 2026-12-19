@@ -8,19 +8,68 @@ import {
     Param,
     Patch,
     Post,
+    Req,
+    UnauthorizedException,
+    UseGuards,
     UsePipes,
     ValidationPipe,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @Controller('users')
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class UsersController {
     constructor(private readonly usersService: UsersService) { }
+
+    private getAuthUserId(req: Request): string {
+        const user = (req as any)?.user;
+        const userId = user?.id ?? user?.userId;
+        if (!userId) {
+            throw new UnauthorizedException('Authentication required');
+        }
+        return userId;
+    }
+
+    private toProfileResponse(user: User): Record<string, unknown> {
+        const { password, sessions, preference, ...profile } = user as any;
+        return {
+            ...profile,
+            name: profile.displayName ?? profile.name,
+        };
+    }
+
+    /**
+     * Get the authenticated user's own profile.
+     */
+    @UseGuards(JwtAuthGuard)
+    @Get('me')
+    async getMe(@Req() req: Request): Promise<Record<string, unknown>> {
+        const user = await this.usersService.findById(this.getAuthUserId(req));
+        return this.toProfileResponse(user);
+    }
+
+    /**
+     * Update the authenticated user's own profile.
+     */
+    @UseGuards(JwtAuthGuard)
+    @Patch('me')
+    async updateMe(
+        @Req() req: Request,
+        @Body() updateProfileDto: UpdateProfileDto,
+    ): Promise<Record<string, unknown>> {
+        const user = await this.usersService.updateProfile(
+            this.getAuthUserId(req),
+            updateProfileDto as unknown as Record<string, unknown>,
+        );
+        return this.toProfileResponse(user);
+    }
 
     /**
      * Create a new user with wallet address

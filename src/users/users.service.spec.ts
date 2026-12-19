@@ -6,6 +6,7 @@ import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
 import { Session } from './entities/session.entity';
+import { CacheInvalidationService } from '../cache/cache-invalidation.service';
 import { createMockRepository } from '../../test/utils/test-helpers';
 import { userFactory, sessionFactory } from '../../test/utils/mock-factories';
 
@@ -15,12 +16,14 @@ describe('UsersService', () => {
   let preferenceRepository: ReturnType<typeof createMockRepository>;
   let sessionRepository: ReturnType<typeof createMockRepository>;
   let eventEmitter: { emit: jest.Mock };
+  let cacheInvalidation: { invalidateUserPreferences: jest.Mock };
 
   beforeEach(async () => {
     userRepository = createMockRepository<User>();
     preferenceRepository = createMockRepository<UserPreference>();
     sessionRepository = createMockRepository<Session>();
     eventEmitter = { emit: jest.fn() };
+    cacheInvalidation = { invalidateUserPreferences: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -29,6 +32,7 @@ describe('UsersService', () => {
         { provide: getRepositoryToken(UserPreference), useValue: preferenceRepository },
         { provide: getRepositoryToken(Session), useValue: sessionRepository },
         { provide: EventEmitter2, useValue: eventEmitter },
+        { provide: CacheInvalidationService, useValue: cacheInvalidation },
       ],
     }).compile();
 
@@ -221,6 +225,98 @@ describe('UsersService', () => {
 
       await expect(service.updateWalletAddress('user-123', 'NEW123...')).rejects.toThrow(
         ConflictException,
+      );
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('maps name to displayName and persists editable fields', async () => {
+      const user = userFactory({ id: 'user-123' });
+      const updated = userFactory({
+        id: 'user-123',
+        displayName: 'Ada Lovelace',
+        bio: 'Mathematician',
+        avatarUrl: 'https://example.com/ada.png',
+      });
+
+      userRepository.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(updated);
+      userRepository.update.mockResolvedValue({ affected: 1 } as any);
+
+      const result = await service.updateProfile('user-123', {
+        name: 'Ada Lovelace',
+        bio: 'Mathematician',
+        avatarUrl: 'https://example.com/ada.png',
+      });
+
+      expect(userRepository.update).toHaveBeenCalledWith(
+        { id: 'user-123' },
+        {
+          displayName: 'Ada Lovelace',
+          bio: 'Mathematician',
+          avatarUrl: 'https://example.com/ada.png',
+        },
+      );
+      expect(cacheInvalidation.invalidateUserPreferences).toHaveBeenCalledWith('user-123');
+      expect(result).toEqual(updated);
+    });
+
+    it('ignores protected fields in the payload', async () => {
+      const user = userFactory({ id: 'user-123' });
+      userRepository.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(user);
+      userRepository.update.mockResolvedValue({ affected: 1 } as any);
+
+      await service.updateProfile('user-123', {
+        displayName: 'Grace',
+        role: 'admin',
+        isActive: false,
+        isVerified: true,
+        permissions: ['*'],
+        password: 'plaintext',
+        walletAddress: 'GATTACKER',
+      });
+
+      expect(userRepository.update).toHaveBeenCalledWith(
+        { id: 'user-123' },
+        { displayName: 'Grace' },
+      );
+    });
+
+    it('normalizes identifier fields before persisting', async () => {
+      const user = userFactory({ id: 'user-123' });
+      userRepository.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(user);
+      userRepository.update.mockResolvedValue({ affected: 1 } as any);
+
+      await service.updateProfile('user-123', {
+        username: 'cafe\u0301',
+        email: 'CAFE\u0301@EXAMPLE.COM',
+      });
+
+      expect(userRepository.update).toHaveBeenCalledWith(
+        { id: 'user-123' },
+        { username: 'caf\u00e9', email: 'CAFE\u0301@EXAMPLE.COM'.normalize('NFC') },
+      );
+    });
+
+    it('skips the update when no editable field is present', async () => {
+      const user = userFactory({ id: 'user-123' });
+      userRepository.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(user);
+
+      await service.updateProfile('user-123', { role: 'admin' });
+
+      expect(userRepository.update).not.toHaveBeenCalled();
+      expect(cacheInvalidation.invalidateUserPreferences).not.toHaveBeenCalled();
+    });
+
+    it('ignores explicitly undefined fields', async () => {
+      const user = userFactory({ id: 'user-123' });
+      userRepository.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(user);
+      userRepository.update.mockResolvedValue({ affected: 1 } as any);
+
+      await service.updateProfile('user-123', { bio: undefined, avatarUrl: 'https://example.com/a.png' });
+
+      expect(userRepository.update).toHaveBeenCalledWith(
+        { id: 'user-123' },
+        { avatarUrl: 'https://example.com/a.png' },
       );
     });
   });
