@@ -60,6 +60,7 @@ import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { AuthModule } from './auth/auth.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { WebsocketModule } from './websocket/websocket.module';
+import { SwipesModule } from './swipes/swipes.module';
 import { ApiMonetizationModule } from './api-monetization/api-monetization.module';
 import { SlaModule } from './enterprise/sla/sla.module';
 import { UsersModule } from './users/users.module';
@@ -361,6 +362,7 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     IdempotentModule,
     BullCorrelationModule,
     UsersModule,
+    SwipesModule,
     SignalsModule,
     TradesModule,
     CloseAllPositionsModule,
