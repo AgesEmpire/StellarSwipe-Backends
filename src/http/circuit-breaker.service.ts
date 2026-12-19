@@ -25,6 +25,31 @@ export interface CircuitBreakerOptions {
    * as the OPEN state) until a probe slot frees up.
    */
   halfOpenMaxProbes?: number;
+  /**
+   * Decides whether an error thrown by `fn` counts against the circuit.
+   * Default: every error counts. Return `false` for errors that prove the
+   * dependency answered (e.g. a 404 for an unknown account): the error is
+   * still rethrown, but it is recorded like a success so it can neither
+   * open the circuit nor fail a half-open probe.
+   */
+  isFailure?: (error: unknown) => boolean;
+}
+
+/**
+ * Thrown when a call is rejected because its circuit is OPEN (or HALF_OPEN
+ * with every probe slot taken). It is a ServiceUnavailableException, so
+ * existing callers keep working; callers that need a stable error contract
+ * can read `circuit` and `retryAfterMs` instead of parsing the message.
+ */
+export class CircuitOpenException extends ServiceUnavailableException {
+  constructor(
+    readonly circuit: string,
+    readonly circuitState: CircuitState,
+    readonly retryAfterMs: number,
+  ) {
+    super(`Service "${circuit}" is temporarily unavailable. Please try again later.`);
+    this.name = 'CircuitOpenException';
+  }
 }
 
 /** A single recorded manual (operator-triggered) action against a circuit. */
@@ -84,6 +109,7 @@ export class CircuitBreakerService {
     recoveryTimeMs: 30_000,
     successThreshold: 2,
     halfOpenMaxProbes: 1,
+    isFailure: () => true,
   };
 
   /** In-memory audit trail of manual (operator-triggered) circuit actions. */
@@ -140,9 +166,7 @@ export class CircuitBreakerService {
         this.logger.warn(`[CircuitBreaker] "${name}" is OPEN — rejecting request`);
         this.callsCounter?.inc({ circuit: name, outcome: 'rejected' });
         if (fallback) return fallback();
-        throw new ServiceUnavailableException(
-          `Service "${name}" is temporarily unavailable. Please try again later.`,
-        );
+        throw new CircuitOpenException(name, CircuitState.OPEN, this.remainingOpenMs(circuit, opts));
       }
     }
 
@@ -159,9 +183,7 @@ export class CircuitBreakerService {
         );
         this.callsCounter?.inc({ circuit: name, outcome: 'rejected' });
         if (fallback) return fallback();
-        throw new ServiceUnavailableException(
-          `Service "${name}" is temporarily unavailable. Please try again later.`,
-        );
+        throw new CircuitOpenException(name, CircuitState.HALF_OPEN, 0);
       }
       circuit.probesInFlight += 1;
       countedAsProbe = true;
@@ -173,6 +195,12 @@ export class CircuitBreakerService {
       this.onSuccess(name, circuit, opts);
       return result;
     } catch (error) {
+      if (!this.countsAsFailure(opts, error)) {
+        // The dependency answered; the error belongs to the caller.
+        this.callsCounter?.inc({ circuit: name, outcome: 'success' });
+        this.onSuccess(name, circuit, opts);
+        throw error;
+      }
       this.callsCounter?.inc({ circuit: name, outcome: 'failure' });
       this.onFailure(name, circuit, opts);
       if (fallback) return fallback();
@@ -187,6 +215,21 @@ export class CircuitBreakerService {
   /** Get the current state of a named circuit. */
   getState(name: string): CircuitState {
     return this.circuits.get(name)?.state ?? CircuitState.CLOSED;
+  }
+
+  /**
+   * Milliseconds until an OPEN circuit lets a probe through; 0 when it is not
+   * OPEN or the recovery time has already elapsed.
+   */
+  getRetryAfterMs(name: string, options?: CircuitBreakerOptions): number {
+    const circuit = this.circuits.get(name);
+    if (!circuit || circuit.state !== CircuitState.OPEN) return 0;
+    return this.remainingOpenMs(circuit, { ...this.defaults, ...options });
+  }
+
+  /** The Prometheus registry metrics are recorded in, when one was injected. */
+  get metricsRegistry(): Registry | undefined {
+    return this.prometheusRegistry;
   }
 
   /** Get stats for all circuits (useful for health checks). */
@@ -295,6 +338,20 @@ export class CircuitBreakerService {
         `[CircuitBreaker] "${name}" → OPEN after ${circuit.failures} consecutive failures`,
       );
     }
+  }
+
+  private countsAsFailure(opts: Required<CircuitBreakerOptions>, error: unknown): boolean {
+    try {
+      return opts.isFailure(error) !== false;
+    } catch {
+      // A broken classifier must not hide an outage.
+      return true;
+    }
+  }
+
+  private remainingOpenMs(circuit: CircuitStats, opts: Required<CircuitBreakerOptions>): number {
+    if (!circuit.openedAt) return opts.recoveryTimeMs;
+    return Math.max(0, opts.recoveryTimeMs - (Date.now() - circuit.openedAt.getTime()));
   }
 
   private shouldAttemptRecovery(circuit: CircuitStats, opts: Required<CircuitBreakerOptions>): boolean {
