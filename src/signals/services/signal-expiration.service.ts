@@ -10,6 +10,11 @@ import {
   CopiedPosition,
   PositionStatus,
 } from '../entities/copied-position.entity';
+import {
+  isSignalExpired,
+  isWithinGracePeriod,
+  parseUtcInstant,
+} from '../expiration-window';
 
 export interface ExpirationCheckResult {
   signalId: string;
@@ -37,24 +42,28 @@ export class SignalExpirationService {
     private positionRepository: Repository<CopiedPosition>,
   ) {}
 
-  async findExpiredSignals(): Promise<Signal[]> {
-    const now = new Date();
+  private utcNow(now: Date = new Date()): Date {
+    return parseUtcInstant(now) ?? new Date();
+  }
+
+  async findExpiredSignals(now: Date = new Date()): Promise<Signal[]> {
+    const reference = this.utcNow(now);
     return this.signalRepository.find({
       where: {
         status: SignalStatus.ACTIVE,
-        expiresAt: LessThanOrEqual(now),
+        expiresAt: LessThanOrEqual(reference),
       },
       relations: ['copiedPositions'],
     });
   }
 
-  async findSignalsInGracePeriod(): Promise<Signal[]> {
-    const now = new Date();
+  async findSignalsInGracePeriod(now: Date = new Date()): Promise<Signal[]> {
+    const reference = this.utcNow(now);
     return this.signalRepository.find({
       where: {
         status: SignalStatus.EXPIRED,
         outcome: SignalOutcome.EXPIRED,
-        gracePeriodEndsAt: LessThanOrEqual(now),
+        gracePeriodEndsAt: LessThanOrEqual(reference),
       },
       relations: ['copiedPositions'],
     });
@@ -62,22 +71,28 @@ export class SignalExpirationService {
 
   async findSignalsApproachingExpiration(
     minutesBefore: number,
+    now: Date = new Date(),
   ): Promise<Signal[]> {
-    const now = new Date();
-    const threshold = new Date(now.getTime() + minutesBefore * 60 * 1000);
+    const reference = this.utcNow(now);
+    const threshold = new Date(
+      reference.getTime() + minutesBefore * 60 * 1000,
+    );
 
     const signals = await this.signalRepository
       .createQueryBuilder('signal')
       .where('signal.status = :status', { status: SignalStatus.ACTIVE })
       .andWhere('signal.expiresAt <= :threshold', { threshold })
-      .andWhere('signal.expiresAt > :now', { now })
+      .andWhere('signal.expiresAt > :now', { now: reference })
       .leftJoinAndSelect('signal.copiedPositions', 'positions')
       .getMany();
 
     return signals;
   }
 
-  async checkSignalExpiration(signalId: string): Promise<ExpirationCheckResult> {
+  async checkSignalExpiration(
+    signalId: string,
+    now: Date = new Date(),
+  ): Promise<ExpirationCheckResult> {
     const signal = await this.signalRepository.findOne({
       where: { id: signalId },
       relations: ['copiedPositions'],
@@ -87,12 +102,10 @@ export class SignalExpirationService {
       throw new Error(`Signal ${signalId} not found`);
     }
 
-    const now = new Date();
-    const isExpired = signal.expiresAt <= now;
+    const reference = this.utcNow(now);
+    const isExpired = isSignalExpired(signal.expiresAt, reference);
     const isInGracePeriod =
-      signal.gracePeriodEndsAt !== null &&
-      signal.gracePeriodEndsAt > now &&
-      isExpired;
+      isExpired && isWithinGracePeriod(signal.gracePeriodEndsAt, reference);
 
     const openPositionsCount = signal.copiedPositions?.filter(
       (p) => p.status === PositionStatus.OPEN,
@@ -110,21 +123,22 @@ export class SignalExpirationService {
   async markSignalExpired(
     signalId: string,
     gracePeriodMinutes?: number,
+    now: Date = new Date(),
   ): Promise<Signal> {
     const signal = await this.signalRepository.findOneOrFail({
       where: { id: signalId },
     });
 
-    const now = new Date();
+    const reference = this.utcNow(now);
     signal.status = SignalStatus.EXPIRED;
     signal.outcome = SignalOutcome.EXPIRED;
 
     if (gracePeriodMinutes && gracePeriodMinutes > 0) {
       signal.gracePeriodEndsAt = new Date(
-        now.getTime() + gracePeriodMinutes * 60 * 1000,
+        reference.getTime() + gracePeriodMinutes * 60 * 1000,
       );
     } else {
-      signal.closedAt = now;
+      signal.closedAt = reference;
     }
 
     await this.signalRepository.save(signal);
@@ -138,14 +152,16 @@ export class SignalExpirationService {
   async markSignalClosed(
     signalId: string,
     outcome: SignalOutcome,
+    now: Date = new Date(),
   ): Promise<Signal> {
     const signal = await this.signalRepository.findOneOrFail({
       where: { id: signalId },
     });
 
+    const reference = this.utcNow(now);
     signal.status = SignalStatus.CLOSED;
     signal.outcome = outcome;
-    signal.closedAt = new Date();
+    signal.closedAt = reference;
 
     await this.signalRepository.save(signal);
     this.logger.log(`Signal ${signalId} closed with outcome: ${outcome}`);
@@ -153,14 +169,15 @@ export class SignalExpirationService {
     return signal;
   }
 
-  async cancelSignal(signalId: string): Promise<Signal> {
+  async cancelSignal(signalId: string, now: Date = new Date()): Promise<Signal> {
     const signal = await this.signalRepository.findOneOrFail({
       where: { id: signalId },
     });
 
+    const reference = this.utcNow(now);
     signal.status = SignalStatus.CANCELLED;
     signal.outcome = SignalOutcome.CANCELLED;
-    signal.closedAt = new Date();
+    signal.closedAt = reference;
 
     await this.signalRepository.save(signal);
     this.logger.log(`Signal ${signalId} cancelled by provider`);
@@ -189,18 +206,21 @@ export class SignalExpirationService {
     });
   }
 
-  async getExpirationSummary(): Promise<ExpiredSignalsSummary> {
-    const expiredSignals = await this.findExpiredSignals();
-    const gracePeriodSignals = await this.findSignalsInGracePeriod();
+  async getExpirationSummary(
+    now: Date = new Date(),
+  ): Promise<ExpiredSignalsSummary> {
+    const reference = this.utcNow(now);
+    const expiredSignals = await this.findExpiredSignals(reference);
+    const gracePeriodSignals = await this.findSignalsInGracePeriod(reference);
 
     const checkResults = await Promise.all(
       [...expiredSignals, ...gracePeriodSignals].map((signal) =>
-        this.checkSignalExpiration(signal.id),
+        this.checkSignalExpiration(signal.id, reference),
       ),
     );
 
     return {
-      checkedAt: new Date(),
+      checkedAt: reference,
       totalExpired: expiredSignals.length,
       totalInGracePeriod: gracePeriodSignals.length,
       signals: checkResults,

@@ -52,6 +52,8 @@ import { AtomicTransactionHelper } from '../common/database/atomic-transaction.h
 import { updateWithVersionCheck } from '../common/utils/optimistic-update.util';
 import { RbacService } from '../authorization/rbac.service';
 import { TradeAuditService } from './trade-audit.service';
+import { SignalExpiredException } from './exceptions/signal-expired.exception';
+import { isSignalExpired } from '../signals/expiration-window';
 
 interface SignalData {
   id: string;
@@ -116,6 +118,9 @@ export class TradesService {
           }
 
           const signal = await this.getSignalData(dto.signalId);
+          if (isSignalExpired(signal.expiresAt, new Date())) {
+            throw new SignalExpiredException(dto.signalId, signal.expiresAt);
+          }
           const userBalance = await this.getUserBalance(dto.userId);
 
           await this.complianceRuleEngine.evaluateTrade({
@@ -131,6 +136,13 @@ export class TradesService {
             userBalance,
           );
           if (!validation.isValid) {
+            if (
+              validation.errors.some((error) =>
+                /signal (?:has )?expired|expired signal/i.test(error),
+              )
+            ) {
+              throw new SignalExpiredException(dto.signalId, signal.expiresAt);
+            }
             throw new BadRequestException({
               statusCode: 400,
               error: 'Bad Request',

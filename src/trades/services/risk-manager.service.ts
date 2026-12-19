@@ -5,6 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import { Trade, TradeStatus } from '../entities/trade.entity';
 import { ExecuteTradeDto } from '../dto/execute-trade.dto';
 import { TradeValidationResultDto } from '../dto/trade-result.dto';
+import {
+  isSignalExpired,
+  parseUtcInstant,
+} from '../../signals/expiration-window';
 
 export interface RiskParameters {
   maxOpenPositions: number;
@@ -48,6 +52,7 @@ export class RiskManagerService {
     dto: ExecuteTradeDto,
     signalData: { entryPrice: string; status: string; expiresAt: Date },
     userBalance: UserBalance,
+    now: Date = new Date(),
   ): Promise<TradeValidationResultDto> {
     const errors: string[] = [];
     const warnings: string[] = [];
@@ -57,8 +62,8 @@ export class RiskManagerService {
       errors.push(`Signal is not active. Current status: ${signalData.status}`);
     }
 
-    // Check signal expiration
-    if (new Date(signalData.expiresAt) < new Date()) {
+    // Check signal expiration (UTC, exact boundary counts as expired)
+    if (isSignalExpired(signalData.expiresAt, now)) {
       errors.push('Signal has expired');
     }
 
@@ -116,7 +121,10 @@ export class RiskManagerService {
       warnings.push(`Approaching daily trade limit (${dailyTrades}/${this.riskParams.maxDailyTrades})`);
     }
 
-    const expirationTime = new Date(signalData.expiresAt).getTime() - Date.now();
+    const parsedExpiry = parseUtcInstant(signalData.expiresAt);
+    const expirationTime = parsedExpiry
+      ? parsedExpiry.getTime() - now.getTime()
+      : -Infinity;
     if (expirationTime < 300000) { // 5 minutes
       warnings.push('Signal is expiring soon');
     }
