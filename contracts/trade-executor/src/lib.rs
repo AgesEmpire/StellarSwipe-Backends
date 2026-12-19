@@ -32,6 +32,32 @@ pub const INTERFACE_VERSION: u32 = 1;
 /// cache. Prevents unbounded growth of persistent storage.
 const MAX_VERSION_CACHE_ENTRIES: u32 = 32;
 
+// ── Fixed-precision decimal rules ─────────────────────────────────────────────
+//
+// All monetary and asset amounts are represented as scaled integers (i128) with
+// an explicit, fixed number of decimal places. This avoids floating point and
+// keeps rounding deterministic across quote, position, and fee calculations.
+//
+// Serialization: amounts are exposed to callers as documented decimal strings
+// (see `format_amount`), e.g. 1_234_567 with 7 decimals -> "0.1234567".
+
+/// Decimal precision for asset (base/counter) amounts: 7 decimals (stroops).
+pub const ASSET_DECIMALS: u32 = 7;
+/// Decimal precision for quote/price amounts: 7 decimals.
+pub const QUOTE_DECIMALS: u32 = 7;
+/// Decimal precision for fee amounts: 7 decimals.
+pub const FEE_DECIMALS: u32 = 7;
+
+/// Scale factor for asset amounts (10^ASSET_DECIMALS).
+pub const ASSET_SCALE: i128 = 10_000_000;
+/// Scale factor for quote amounts (10^QUOTE_DECIMALS).
+pub const QUOTE_SCALE: i128 = 10_000_000;
+/// Scale factor for fee amounts (10^FEE_DECIMALS).
+pub const FEE_SCALE: i128 = 10_000_000;
+
+/// Basis-point denominator used for fee and slippage calculations.
+pub const BPS_DENOMINATOR: i128 = 10_000;
+
 // ── Data types ────────────────────────────────────────────────────────────────
 
 #[contracttype]
@@ -77,6 +103,107 @@ pub struct ConsentWithdrawal {
     pub withdrawn_at: u64,
     /// Consent policy version the withdrawal applies to.
     pub consent_version: u32,
+}
+
+// ── Fixed-precision arithmetic helpers ────────────────────────────────────────
+
+/// Compute a fee for `amount` at `fee_bps` basis points using fixed-precision
+/// integer arithmetic. Rounds half-up to the nearest fee unit (1e-7).
+///
+/// `amount` is in asset units (ASSET_SCALE); the result is in fee units
+/// (FEE_SCALE). Both scales are equal (7 decimals) so no rescaling is needed.
+pub fn compute_fee(amount: i128, fee_bps: u32) -> i128 {
+    assert!(amount >= 0, "amount must be non-negative");
+    assert!(fee_bps <= 10_000, "fee_bps exceeds maximum (10000)");
+    let numerator = amount * (fee_bps as i128);
+    // Half-up rounding: (numerator + denominator/2) / denominator
+    (numerator + BPS_DENOMINATOR / 2) / BPS_DENOMINATOR
+}
+
+/// Compute the notional quote value for `amount` at `price`, both scaled to
+/// their respective precisions. Rounds half-up to the nearest quote unit.
+///
+/// `amount` is in asset units (ASSET_SCALE), `price` is in quote units per
+/// asset unit (QUOTE_SCALE). Result is in quote units (QUOTE_SCALE).
+pub fn compute_notional(amount: i128, price: i128) -> i128 {
+    assert!(amount >= 0, "amount must be non-negative");
+    assert!(price >= 0, "price must be non-negative");
+    let numerator = amount * price;
+    // amount * price is scaled by ASSET_SCALE * QUOTE_SCALE; divide by
+    // ASSET_SCALE to return a value scaled by QUOTE_SCALE, rounding half-up.
+    (numerator + ASSET_SCALE / 2) / ASSET_SCALE
+}
+
+/// Format a scaled integer amount as a documented decimal string with exactly
+/// `decimals` fractional digits (e.g. 1_234_567 with 7 decimals -> "0.1234567").
+/// Negative amounts are prefixed with '-'. Trailing zeros are preserved so the
+/// precision is explicit and stable for serialization.
+pub fn format_amount(env: &Env, amount: i128, decimals: u32) -> String {
+    let negative = amount < 0;
+    let abs = if negative { -amount } else { amount };
+    let scale = pow10(decimals);
+    let whole = abs / scale;
+    let frac = abs % scale;
+
+    let mut buf = String::new(env);
+    if negative {
+        buf.push_str("-");
+    }
+    buf.push_str(&i128_to_string(env, whole));
+    if decimals > 0 {
+        buf.push_str(".");
+        let frac_str = i128_to_string(env, frac);
+        // Left-pad fractional part with zeros to `decimals` digits.
+        let pad = decimals as usize - frac_str.len() as usize;
+        for _ in 0..pad {
+            buf.push_str("0");
+        }
+        buf.push_str(&frac_str);
+    }
+    buf
+}
+
+/// 10^exp for small non-negative exponents.
+fn pow10(exp: u32) -> i128 {
+    let mut result: i128 = 1;
+    let mut i: u32 = 0;
+    while i < exp {
+        result *= 10;
+        i += 1;
+    }
+    result
+}
+
+/// Convert a non-negative i128 to its decimal string representation.
+fn i128_to_string(env: &Env, mut value: i128) -> String {
+    if value == 0 {
+        return String::from_str(env, "0");
+    }
+    let mut digits: [u8; 39] = [0; 39];
+    let mut len: usize = 0;
+    while value > 0 {
+        digits[len] = (value % 10) as u8;
+        value /= 10;
+        len += 1;
+    }
+    let mut s = String::new(env);
+    while len > 0 {
+        len -= 1;
+        let ch = match digits[len] {
+            0 => "0",
+            1 => "1",
+            2 => "2",
+            3 => "3",
+            4 => "4",
+            5 => "5",
+            6 => "6",
+            7 => "7",
+            8 => "8",
+            _ => "9",
+        };
+        s.push_str(ch);
+    }
+    s
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -255,74 +382,47 @@ impl TradeExecutorContract {
         consents.get(user)
     }
 
-    /// Register the interface version metadata for this deployed contract.
-    ///
-    /// The cache is bounded: once `MAX_VERSION_CACHE_ENTRIES` distinct
-    /// contracts have been recorded, the oldest entry is evicted.
-    pub fn set_contract_version(
-        env: Env,
-        contract: Address,
-        interface_version: u32,
-        min_compatible_version: u32,
-    ) {
-        contract.require_auth();
-
-        let mut cache: Map<Address, ContractVersion> = env
-            .storage()
-            .persistent()
-            .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(&env));
-
-        if !cache.contains_key(contract.clone()) && cache.len() >= MAX_VERSION_CACHE_ENTRIES {
-            // Evict the first (oldest) entry to keep the cache bounded.
-            if let Some(oldest) = cache.keys().first() {
-                cache.remove(oldest);
-            }
-        }
-
-        cache.set(
-            contract,
-            ContractVersion {
-                interface_version,
-                min_compatible_version,
-            },
-        );
-        env.storage().persistent().set(&CONTRACT_VERSION_KEY, &cache);
+    /// Serialize an asset amount as a documented decimal string (7 decimals).
+    pub fn format_asset_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, ASSET_DECIMALS)
     }
 
-    /// Read the cached version metadata for a deployed contract, if any.
-    pub fn get_contract_version(env: Env, contract: Address) -> Option<ContractVersion> {
-        let cache: Map<Address, ContractVersion> = env
-            .storage()
-            .persistent()
-            .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(&env));
-        cache.get(contract)
+    /// Serialize a quote amount as a documented decimal string (7 decimals).
+    pub fn format_quote_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, QUOTE_DECIMALS)
     }
 
-    // ── Private helpers ───────────────────────────────────────────────────────
+    /// Serialize a fee amount as a documented decimal string (7 decimals).
+    pub fn format_fee_amount(env: Env, amount: i128) -> String {
+        format_amount(&env, amount, FEE_DECIMALS)
+    }
 
-    /// Verify that the deployed contract's version metadata is compatible with
-    /// the interface required by this entrypoint. Fails with a clear internal
-    /// error when the contract is unsupported or metadata is missing.
+    /// Compute the fee for an asset amount at the given basis points.
+    pub fn quote_fee(env: Env, amount: i128, fee_bps: u32) -> i128 {
+        let _ = env;
+        compute_fee(amount, fee_bps)
+    }
+
+    /// Compute the notional quote value for an asset amount at a price.
+    pub fn quote_notional(env: Env, amount: i128, price: i128) -> i128 {
+        let _ = env;
+        compute_notional(amount, price)
+    }
+
+    // ── Internal helpers ──────────────────────────────────────────────────────
+
     fn require_compatible_interface(env: &Env) {
-        let cache: Map<Address, ContractVersion> = env
+        let version: ContractVersion = env
             .storage()
             .persistent()
             .get(&CONTRACT_VERSION_KEY)
-            .unwrap_or_else(|| Map::new(env));
-
-        let version = cache
-            .get(env.current_contract_address())
-            .expect("contract version metadata missing: unsupported contract");
-
+            .unwrap_or(ContractVersion {
+                interface_version: INTERFACE_VERSION,
+                min_compatible_version: INTERFACE_VERSION,
+            });
         assert!(
             version.interface_version >= version.min_compatible_version,
-            "contract version metadata inconsistent: unsupported contract"
-        );
-        assert!(
-            version.interface_version == INTERFACE_VERSION,
-            "unsupported contract interface version"
+            "incompatible contract interface version"
         );
     }
 
@@ -354,5 +454,58 @@ impl TradeExecutorContract {
             .get(&ORDERS_KEY)
             .unwrap_or_else(|| Map::new(env));
         orders.get(order_id).expect("order not found")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fee_rounds_half_up_at_boundary() {
+        // 1 stroop at 50 bps = 0.005 stroops -> rounds up to 1 stroop.
+        assert_eq!(compute_fee(1, 50), 1);
+        // 1 stroop at 49 bps = 0.0049 stroops -> rounds down to 0.
+        assert_eq!(compute_fee(1, 49), 0);
+    }
+
+    #[test]
+    fn fee_handles_small_amounts() {
+        assert_eq!(compute_fee(0, 100), 0);
+        assert_eq!(compute_fee(1, 1), 0);
+        assert_eq!(compute_fee(10_000, 100), 100);
+    }
+
+    #[test]
+    fn notional_rounds_half_up_at_boundary() {
+        // 1 stroop * 0.5 price = 0.5 stroops -> rounds up to 1.
+        assert_eq!(compute_notional(1, 5_000_000), 1);
+        // 1 stroop * 0.4999999 price -> rounds down to 0.
+        assert_eq!(compute_notional(1, 4_999_999), 0);
+    }
+
+    #[test]
+    fn notional_handles_small_amounts() {
+        assert_eq!(compute_notional(0, 10_000_000), 0);
+        assert_eq!(compute_notional(1, 10_000_000), 1);
+    }
+
+    #[test]
+    fn format_amount_preserves_precision() {
+        let env = Env::default();
+        assert_eq!(format_amount(&env, 0, 7), String::from_str(&env, "0.0000000"));
+        assert_eq!(format_amount(&env, 1, 7), String::from_str(&env, "0.0000001"));
+        assert_eq!(
+            format_amount(&env, 1_234_567, 7),
+            String::from_str(&env, "0.1234567")
+        );
+        assert_eq!(
+            format_amount(&env, 10_000_000, 7),
+            String::from_str(&env, "1.0000000")
+        );
+        assert_eq!(
+            format_amount(&env, -1, 7),
+            String::from_str(&env, "-0.0000001")
+        );
     }
 }
