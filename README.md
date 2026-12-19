@@ -957,3 +957,15 @@ MIT
 
 <!-- handsoff-issue-1631 -->
 - #1631: Use fixed-precision decimal arithmetic for trade calculations
+
+<!-- handsoff-issue-1634 -->
+- #1634: Checkpoint Soroban contract event indexing by ledger range
+
+<!-- handsoff-issue-1636 -->
+- #1636: Authorize WebSocket subscriptions against wallet ownership
+
+<!-- handsoff-issue-1637 -->
+- #1637: Audit backend trade state transitions with correlation identifiers
+
+<!-- handsoff-issue-1638 -->
+- #1638: Persist Soroban simulation resource estimates on trade intents
