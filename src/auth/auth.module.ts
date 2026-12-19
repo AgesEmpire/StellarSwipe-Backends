@@ -37,6 +37,10 @@ import { WebauthnService } from './webauthn/webauthn.service';
 import { WebauthnCredential } from './webauthn/entities/webauthn-credential.entity';
 import { ChallengeStoreService } from './challenge/challenge-store.service';
 import { PasswordHasherService } from './password/password-hasher.service';
+import { StellarConfigService } from '../config/stellar.service';
+import { WalletAuthChallenge } from './wallet-challenge/wallet-auth-challenge.entity';
+import { WalletChallengeService } from './wallet-challenge/wallet-challenge.service';
+import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challenge-cleanup.service';
 
 @Module({
   imports: [
@@ -60,6 +64,7 @@ import { PasswordHasherService } from './password/password-hasher.service';
       LoginFingerprint,
       RefreshToken,
       WebauthnCredential,
+      WalletAuthChallenge,
     ]),
     UsersModule,
     EmailModule,
@@ -91,6 +96,9 @@ import { PasswordHasherService } from './password/password-hasher.service';
     WebauthnService,
     ChallengeStoreService,
     PasswordHasherService,
+    StellarConfigService,
+    WalletChallengeService,
+    WalletChallengeCleanupService,
   ],
   exports: [
     AuthService,
@@ -105,6 +113,7 @@ import { PasswordHasherService } from './password/password-hasher.service';
     RefreshTokenCleanupService,
     ChallengeStoreService,
     PasswordHasherService,
+    WalletChallengeService,
   ],
 })
 export class AuthModule {}

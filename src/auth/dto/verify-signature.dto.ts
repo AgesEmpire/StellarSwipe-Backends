@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { SanitizeString } from '../../common/sanitizers/input.sanitizer';
 import { IsStellarPublicKey } from '../../common/decorators/validation.decorator';
 
@@ -17,4 +17,14 @@ export class VerifySignatureDto {
   @IsString()
   @SanitizeString()
   message!: string;
+
+  /**
+   * #1613 — The network the wallet signed on (name, passphrase, or hex
+   * network ID). Optional. When present it must match both the server's
+   * network and the network embedded in the signed challenge.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  network?: string;
 }
