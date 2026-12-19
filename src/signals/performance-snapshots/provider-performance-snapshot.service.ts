@@ -13,6 +13,7 @@ import {
   SnapshotWindowType,
   windowContaining,
 } from './snapshot-window';
+import { PROVIDER_PERFORMANCE_METRIC_VERSION } from './provider-performance-version';
 
 export interface GenerateSnapshotInput {
   providerId: string;
@@ -53,11 +54,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Generates and stores provider performance snapshots for explicit UTC
  * windows (#1620).
  *
- * Idempotency: one row per (provider, window type, window start), enforced
- * by a unique index. Generation upserts that row and only overwrites it with
- * a strictly later as-of, so re-running for the same input is a no-op,
- * concurrent or out-of-order runs never regress a snapshot, and a completed
- * window (asOf clamped to windowEnd) is final.
+ * Idempotency: one row per (provider, window type, window start, metric
+ * version), enforced by a unique index. Generation upserts that row and only
+ * overwrites it with a strictly later as-of, so re-running for the same input
+ * is a no-op, concurrent or out-of-order runs never regress a snapshot, and a
+ * completed window (asOf clamped to windowEnd) is final. A new metric version
+ * appends a separate row so older results stay available for comparison.
  */
 @Injectable()
 export class ProviderPerformanceSnapshotService {
@@ -126,11 +128,13 @@ export class ProviderPerformanceSnapshotService {
       providerId: input.providerId,
       windowType: window.type,
       windowStart: window.start,
+      metricVersion: PROVIDER_PERFORMANCE_METRIC_VERSION,
     };
 
     const existing = await this.snapshotRepository.findOne({ where: key });
     if (existing && new Date(existing.asOf).getTime() >= asOf.getTime()) {
-      // Already generated at this (or a later) cut-off: nothing to do.
+      // Already generated at this (or a later) cut-off for this metric
+      // version: nothing to do.
       return existing;
     }
 
@@ -231,12 +235,13 @@ export class ProviderPerformanceSnapshotService {
     // with the same or an older cut-off never overwrites a newer snapshot.
     await this.snapshotRepository.query(
       `INSERT INTO "provider_performance_window_snapshots" (
-         "provider_id", "window_type", "window_start", "window_end", "as_of", "is_complete",
+         "provider_id", "window_type", "window_start", "window_end", "as_of",
+         "is_complete", "metric_version",
          "signals_published", "signals_resolved", "successful_signals", "failed_signals",
          "expired_signals", "manually_closed_signals", "success_rate", "avg_return_pct",
          "best_return_pct", "worst_return_pct", "total_copiers"
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-       ON CONFLICT ("provider_id", "window_type", "window_start") DO UPDATE SET
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+       ON CONFLICT ("provider_id", "window_type", "window_start", "metric_version") DO UPDATE SET
          "window_end" = EXCLUDED."window_end",
          "as_of" = EXCLUDED."as_of",
          "is_complete" = EXCLUDED."is_complete",
@@ -260,6 +265,7 @@ export class ProviderPerformanceSnapshotService {
         window.end.toISOString(),
         asOf.toISOString(),
         isComplete,
+        PROVIDER_PERFORMANCE_METRIC_VERSION,
         m.signalsPublished,
         m.signalsResolved,
         m.successfulSignals,
@@ -308,7 +314,16 @@ export function aggregateSignals(signals: Signal[], start: Date, asOf: Date): Sn
 
   const count = (outcome: SignalOutcome) => resolved.filter((s) => s.outcome === outcome).length;
   const successful = count(SignalOutcome.TARGET_HIT);
-  const returns = resolved
+  // Query order is not guaranteed; sort before summing so floating-point
+  // rounding is identical for the same set of resolved signals.
+  const orderedReturns = [...resolved].sort((a, b) => {
+    const byId = String(a.id ?? '').localeCompare(String(b.id ?? ''));
+    if (byId !== 0) return byId;
+    const byClosedAt =
+      new Date(a.closedAt ?? 0).getTime() - new Date(b.closedAt ?? 0).getTime();
+    return byClosedAt !== 0 ? byClosedAt : String(a.outcome).localeCompare(String(b.outcome));
+  });
+  const returns = orderedReturns
     .map(returnPct)
     .filter((r): r is number => r !== null);
 
