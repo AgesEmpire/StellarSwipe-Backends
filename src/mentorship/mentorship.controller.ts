@@ -8,11 +8,13 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { MentorshipService } from './mentorship.service';
 import { RequestMentorDto } from './dto/request-mentor.dto';
 import { ProvideFeedbackDto } from './dto/provide-feedback.dto';
 
 
+@ApiTags('mentorship')
 @Controller('mentorship')
 // @UseGuards(JwtAuthGuard) // Assuming authentication is required
 export class MentorshipController {

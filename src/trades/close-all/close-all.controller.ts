@@ -1,11 +1,12 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, ApiProperty } from '@nestjs/swagger';
 import { IsString, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { CloseAllPositionsService } from './close-all.service';
 import { CloseAllConfirmationResult, CloseAllPreview } from './close-all.types';
 
 export class ConfirmCloseAllDto {
+  @ApiProperty()
   @IsString()
   @MinLength(10)
   previewToken!: string;

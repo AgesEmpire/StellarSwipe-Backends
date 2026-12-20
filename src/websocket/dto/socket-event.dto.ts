@@ -5,6 +5,7 @@ export enum SocketEvent {
   NEW_SIGNAL = 'signal:new',
   CONTEST_LEADERBOARD_UPDATED = 'contest:leaderboard:updated',
   NOTIFICATION = 'notification:new',
+  CHAT_MESSAGE = 'chat:message',
 }
 
 export enum SocketRoom {

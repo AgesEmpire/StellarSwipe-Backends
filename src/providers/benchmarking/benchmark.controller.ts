@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Query, Body, Logger } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { BenchmarkService } from './benchmark.service';
 import {
   GetBenchmarkReportDto,
@@ -15,6 +16,7 @@ import {
   PercentileRankReportDto,
 } from './dto/percentile-rank.dto';
 
+@ApiTags('providers')
 @Controller('providers/benchmarks')
 export class BenchmarkController {
   private readonly logger = new Logger(BenchmarkController.name);

@@ -72,4 +72,5 @@ export class CreateAuditLogDto {
   errorMessage?: string;
   sessionId?: string;
   requestId?: string;
+  networkFingerprint?: string;
 }

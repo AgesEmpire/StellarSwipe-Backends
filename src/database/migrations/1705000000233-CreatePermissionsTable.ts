@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner, Table, Index } from 'typeorm';
+import { MigrationInterface, QueryRunner, Table, TableIndex } from 'typeorm';
 
 export class CreatePermissionsTable1705000000233 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -83,12 +83,12 @@ export class CreatePermissionsTable1705000000233 implements MigrationInterface {
     // Create indexes
     await queryRunner.createIndex(
       'permissions',
-      new Index('IDX_permissions_name', ['name'], { isUnique: true }),
+      new TableIndex({ name: 'IDX_permissions_name', columnNames: ['name'], isUnique: true }),
     );
 
     await queryRunner.createIndex(
       'permissions',
-      new Index('IDX_permissions_category_level', ['category', 'level']),
+      new TableIndex({ name: 'IDX_permissions_category_level', columnNames: ['category', 'level'] }),
     );
   }
 

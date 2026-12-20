@@ -4,7 +4,7 @@ import { ChainObservation } from './chain-confirmation.source';
 /**
  * Immutable proof of a state change applied to a pending order by chain
  * reconciliation (#1531) — one row per transition, never updated or deleted
- * (DB trigger, migration 20261123180000).
+ * (DB trigger, migration 1795456800000).
  */
 @Entity('order_reconciliation_evidence')
 @Index('IDX_order_reconciliation_evidence_trade', ['tradeId', 'createdAt'])

@@ -91,6 +91,7 @@ export class RetentionPurgeService {
       user.email = null;
       user.displayName = null;
       user.bio = null;
+      user.avatarUrl = null;
       await this.userRepo.save(user);
       report.purgedCount += 1;
     }

@@ -20,9 +20,20 @@ export class AddTenantIdColumns1745000000001 implements MigrationInterface {
     'subscriptions',
   ];
 
-  public async up(queryRunner: QueryRunner): Promise<void> {
-    // 1. Add tenant_id column to each table (nullable initially for migration safety)
+  /** Tables without a schema yet (e.g. subscriptions) are skipped. */
+  private async existingTables(queryRunner: QueryRunner): Promise<string[]> {
+    const existing: string[] = [];
     for (const table of this.tenantTables) {
+      if (await queryRunner.hasTable(table)) existing.push(table);
+    }
+    return existing;
+  }
+
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    const tables = await this.existingTables(queryRunner);
+
+    // 1. Add tenant_id column to each table (nullable initially for migration safety)
+    for (const table of tables) {
       const exists = await queryRunner.hasColumn(table, 'tenant_id');
       if (!exists) {
         await queryRunner.query(
@@ -35,7 +46,7 @@ export class AddTenantIdColumns1745000000001 implements MigrationInterface {
     }
 
     // 2. Enable RLS on each table
-    for (const table of this.tenantTables) {
+    for (const table of tables) {
       await queryRunner.query(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`);
 
       // Drop existing policy if re-running
@@ -60,7 +71,9 @@ export class AddTenantIdColumns1745000000001 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    for (const table of this.tenantTables) {
+    const tables = await this.existingTables(queryRunner);
+
+    for (const table of tables) {
       await queryRunner.query(
         `DROP POLICY IF EXISTS "tenant_isolation_policy" ON "${table}"`,
       );

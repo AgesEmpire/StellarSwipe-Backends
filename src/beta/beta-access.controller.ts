@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { BetaAccessService } from './beta-access.service';
 import {
   CreateInviteCodeDto,
@@ -25,6 +26,7 @@ import {
 } from './dto';
 import { FeedbackStatus } from './entities/feedback.entity';
 
+@ApiTags('beta')
 @Controller('beta')
 export class BetaAccessController {
   constructor(private readonly betaAccessService: BetaAccessService) {}

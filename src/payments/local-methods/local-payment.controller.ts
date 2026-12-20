@@ -9,6 +9,7 @@ import {
   RawBodyRequest,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { RateLimit, RateLimitTier } from '../../common/decorators/rate-limit.decorator';
 import { WebhookVerifierService } from '../../integrations/webhooks/webhook-verifier.service';
@@ -18,6 +19,7 @@ import { PaystackWebhookHandler } from './webhooks/paystack-webhook.handler';
 import { MpesaPaymentDto } from './dto/mpesa-payment.dto';
 import { PaystackPaymentDto } from './dto/paystack-payment.dto';
 
+@ApiTags('payments')
 @Controller('payments/local')
 export class LocalPaymentController {
   constructor(

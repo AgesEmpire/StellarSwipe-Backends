@@ -15,6 +15,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BulkExport, ExportFormat, ExportStatus, ExportType } from './entities/bulk-export.entity';
 import { InitiateExportDto } from './dto/initiate-export.dto';
+import {
+  TaxReportTotalValidatorService,
+  TaxReportValidationError,
+} from './tax-report-total-validator.service';
 
 export const EXPORT_QUEUE = 'bulk-exports';
 export const EXPORT_JOB = 'process-export';
@@ -46,6 +50,7 @@ export class ExportsService {
     private readonly exportRepo: Repository<BulkExport>,
     @InjectQueue(EXPORT_QUEUE)
     private readonly exportQueue: Queue,
+    private readonly taxReportValidator: TaxReportTotalValidatorService,
   ) {}
 
   async initiate(userId: string, dto: InitiateExportDto): Promise<BulkExport> {
@@ -128,6 +133,25 @@ export class ExportsService {
   async markCompleted(exportId: string, rowCount: number): Promise<void> {
     const exportJob = await this.exportRepo.findOne({ where: { id: exportId } });
     if (!exportJob) throw new NotFoundException(`Export ${exportId} not found`);
+
+    // Tax reports must reconcile against authoritative ledger aggregates
+    // before they can be marked complete. Fail closed on mismatch/missing data.
+    if (exportJob.type === ExportType.TAX_REPORT) {
+      try {
+        await this.taxReportValidator.validateBeforeCompletion(exportId);
+      } catch (err) {
+        if (err instanceof TaxReportValidationError) {
+          await this.markFailed(
+            exportId,
+            `${err.message} [diagnosticId=${err.diagnosticId}] ` +
+              `mismatches=${JSON.stringify(err.mismatches)} ` +
+              `missingAggregates=${JSON.stringify(err.missingAggregates)}`,
+          );
+          return;
+        }
+        throw err;
+      }
+    }
 
     const stagedPath = this.getStagingPath(exportId, exportJob.format);
     const finalPath = path.join(PUBLIC_DIR, path.basename(stagedPath));

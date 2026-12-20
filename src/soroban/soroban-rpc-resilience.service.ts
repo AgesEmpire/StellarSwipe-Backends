@@ -1,7 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CircuitBreakerService, CircuitState } from '../http/circuit-breaker.service';
 import { StellarConfigService } from '../config/stellar.service';
+import { StellarRpcCircuitService } from '../stellar/rpc-circuit/stellar-rpc-circuit.service';
 
 /** Name under which Soroban RPC calls are tracked in CircuitBreakerService / GET /metrics/circuit-breakers. */
 export const SOROBAN_RPC_CIRCUIT = 'soroban-rpc';
@@ -56,8 +58,11 @@ const RETRY_DELAYS_MS = [500, 1000, 2000];
  *    3 times with exponential backoff (500ms, 1s, 2s).
  *  - Does not retry non-retryable 4xx validation errors.
  *  - Routes every call through the shared 'soroban-rpc' circuit breaker
- *    (see CircuitBreakerService): after 5 consecutive failures the circuit
- *    opens for 30s, then allows a single probe request (half-open).
+ *    via StellarRpcCircuitService (#1606): thresholds come from
+ *    STELLAR_RPC_CIRCUIT_SOROBAN_RPC_* / STELLAR_RPC_CIRCUIT_* config
+ *    (default: open after 5 consecutive failures for 30s, then a single
+ *    half-open probe), and an open circuit fails fast with
+ *    DependencyUnavailableException (503, code DEPENDENCY_UNAVAILABLE).
  *  - Emits a structured transition event (`opened`/`half_open`/`recovered`)
  *    on the shared EventEmitter2 bus the moment the circuit changes state,
  *    so operators can be paged (see SorobanCircuitListener).
@@ -65,19 +70,26 @@ const RETRY_DELAYS_MS = [500, 1000, 2000];
 @Injectable()
 export class SorobanRpcResilienceService {
   private readonly logger = new Logger(SorobanRpcResilienceService.name);
+  private readonly rpcCircuit: StellarRpcCircuitService;
 
   constructor(
     private readonly circuitBreaker: CircuitBreakerService,
     private readonly eventEmitter: EventEmitter2,
     @Optional() private readonly stellarConfig?: StellarConfigService,
-  ) {}
+    @Optional() config?: ConfigService,
+  ) {
+    this.rpcCircuit = new StellarRpcCircuitService(circuitBreaker, config);
+  }
 
   /** Runs `fn` through the retry policy and the Soroban RPC circuit breaker. */
   async execute<T>(fn: () => Promise<T>, label: string): Promise<T> {
     const stateBefore = this.circuitBreaker.getState(SOROBAN_RPC_CIRCUIT);
     try {
-      const result = await this.circuitBreaker.execute(SOROBAN_RPC_CIRCUIT, () =>
-        this.executeWithRetry(fn, label),
+      // Every exhausted call counts against the Soroban circuit, as before.
+      const result = await this.rpcCircuit.execute(
+        'soroban-rpc',
+        () => this.executeWithRetry(fn, label),
+        { isFailure: () => true },
       );
       this.emitTransitionIfChanged(stateBefore, label);
       return result;
