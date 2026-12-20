@@ -37,6 +37,8 @@ import { HttpRetryModule } from '../http/http.module';
 import { StellarRpcCircuitService } from './rpc-circuit/stellar-rpc-circuit.service';
 import { TrustlineEligibilityService } from './trustlines/eligibility/trustline-eligibility.service';
 import { TrustlineEligibilityController } from './trustlines/eligibility/trustline-eligibility.controller';
+import { FeeEstimateService } from './fees/fee-estimate.service';
+import { FeeEstimateController } from './fees/fee-estimate.controller';
 
 @Module({
   imports: [
@@ -57,7 +59,12 @@ import { TrustlineEligibilityController } from './trustlines/eligibility/trustli
     SorobanSimulationModule,
     HttpRetryModule,
   ],
-  controllers: [TrustlineController, TrustlineEligibilityController, HorizonStreamController],
+  controllers: [
+    TrustlineController,
+    TrustlineEligibilityController,
+    HorizonStreamController,
+    FeeEstimateController,
+  ],
   providers: [
     StellarConfigService,
     ReserveCalculatorService,
@@ -70,6 +77,7 @@ import { TrustlineEligibilityController } from './trustlines/eligibility/trustli
     StellarRpcCircuitService,
     StellarProviderService,
     TrustlineEligibilityService,
+    FeeEstimateService,
     HorizonEndpointSelectorService,
     WalletBalanceSyncJob,
     OnChainSyncService,
@@ -91,6 +99,7 @@ import { TrustlineEligibilityController } from './trustlines/eligibility/trustli
     StellarProviderService,
     StellarRpcCircuitService,
     TrustlineEligibilityService,
+    FeeEstimateService,
     HorizonEndpointSelectorService,
     WalletBalanceSyncJob,
     OnChainSyncService,
