@@ -6,6 +6,9 @@ import {
   UseGuards,
   HttpCode,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { AUTH_THROTTLE } from '../../common/decorators/rate-limit.decorator';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { SessionInvalidationService } from './session-invalidation.service';
 import {
@@ -14,7 +17,10 @@ import {
   AdminSessionActionDto,
 } from './dto/invalidate-session.dto';
 
+@ApiTags('auth')
 @Controller('auth/sessions')
+@Throttle(AUTH_THROTTLE)
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class SessionController {
   constructor(

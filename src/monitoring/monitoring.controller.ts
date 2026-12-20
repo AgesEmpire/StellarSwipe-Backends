@@ -1,11 +1,13 @@
 import { Controller, Delete, Get, Header, Param, Req, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiParam, ApiResponse, ApiTags, ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
 import { PrometheusService } from './metrics/prometheus.service';
 import { CircuitBreakerService } from '../http/circuit-breaker.service';
 import { HealthMetricsAuthGuard } from '../common/guards/health-metrics-auth.guard';
 
 @ApiTags('monitoring')
 @Controller('metrics')
+@ApiBearerAuth()
+@ApiSecurity('apiKey')
 @UseGuards(HealthMetricsAuthGuard)
 export class MonitoringController {
   constructor(

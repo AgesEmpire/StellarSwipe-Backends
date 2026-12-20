@@ -11,6 +11,7 @@ import {
   Request,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RbacService } from './rbac.service';
 import { CreateRoleDto, UpdateRoleDto } from './dto/create-role.dto';
 import { AssignPermissionDto, CheckPermissionDto } from './dto/assign-permission.dto';
@@ -28,6 +29,7 @@ import { PermissionsGuard } from './guards/permissions.guard';
 import { WorkflowApprovalGuard } from './guards/workflow-approval.guard';
 import { RejectDuplicateJsonKeys } from '../common/decorators/reject-duplicate-json-keys.decorator';
 
+@ApiTags('authorization')
 @Controller('authorization')
 @RejectDuplicateJsonKeys()
 @UseGuards(PermissionsGuard)

@@ -1,7 +1,9 @@
 import { Controller, Get, Query, BadRequestException } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { DashboardDataDto } from './dto/dashboard-data.dto';
 
+@ApiTags('dashboard')
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}

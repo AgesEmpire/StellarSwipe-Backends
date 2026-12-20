@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import {
   PreferencesService,
   PreferencesResponse,
@@ -20,6 +21,7 @@ import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
 // import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 // import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 
+@ApiTags('notifications')
 @Controller('notifications/preferences')
 export class PreferencesController {
   constructor(private readonly preferencesService: PreferencesService) {}

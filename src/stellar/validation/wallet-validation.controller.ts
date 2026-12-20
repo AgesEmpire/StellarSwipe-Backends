@@ -1,12 +1,14 @@
 import { Controller, Post, Body, Get } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiProperty } from '@nestjs/swagger';
 import { WalletValidationService, StellarNetwork } from './wallet-validation.service';
 
 class ValidateAddressDto {
+  @ApiProperty()
   address: string;
 }
 
 class ValidateMultipleAddressesDto {
+  @ApiProperty({ type: [String] })
   addresses: string[];
 }
 

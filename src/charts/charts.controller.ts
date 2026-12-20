@@ -1,8 +1,10 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ChartsService } from './charts.service';
 import { OhlcvQueryDto } from './dto/ohlcv-query.dto';
 import { IndicatorsQueryDto } from './dto/indicators-query.dto';
 
+@ApiTags('charts')
 @Controller('charts')
 export class ChartsController {
   constructor(private readonly chartsService: ChartsService) {}
