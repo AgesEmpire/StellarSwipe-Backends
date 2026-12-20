@@ -15,6 +15,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ExportsService } from './exports.service';
 import { InitiateExportDto } from './dto/initiate-export.dto';
 import { TaxReportDto } from './dto/tax-report.dto';
+import { TaxReconciliationQueryDto } from './dto/tax-reconciliation-query.dto';
+import { TaxReconciliationService } from './tax-reconciliation.service';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
 import { AuditAction } from '../audit-log/entities/audit-log.entity';
 import { ExportType } from './entities/bulk-export.entity';
@@ -23,7 +25,10 @@ import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decora
 @UseGuards(JwtAuthGuard)
 @Controller('exports')
 export class ExportsController {
-  constructor(private readonly exportsService: ExportsService) {}
+  constructor(
+    private readonly exportsService: ExportsService,
+    private readonly taxReconciliationService: TaxReconciliationService,
+  ) {}
 
   /**
    * POST /exports
@@ -61,6 +66,25 @@ export class ExportsController {
       startDate: dto.startDate,
       endDate: dto.endDate,
     });
+  }
+
+  /**
+   * GET /exports/tax-report/reconciliation
+   * Read-only reconciliation of tax report calculations against ledger
+   * aggregates for the authenticated user. Returns discrepancies with the
+   * affected period and discrepancy category.
+   */
+  @Get('tax-report/reconciliation')
+  reconcileTaxReport(
+    @Request() req: { user: { id: string } },
+    @Query() query: TaxReconciliationQueryDto,
+  ) {
+    return this.taxReconciliationService.reconcile(
+      req.user.id,
+      query.startDate,
+      query.endDate,
+      query.exportId,
+    );
   }
 
   /**
