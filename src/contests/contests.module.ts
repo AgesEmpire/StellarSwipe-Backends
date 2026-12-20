@@ -5,6 +5,7 @@ import { ContestsService } from './contests.service';
 import { Contest } from './entities/contest.entity';
 import {
   ContestResultCorrection,
+  ContestStandingsSnapshot,
   ContestTradeEvent,
 } from './entities/contest-trade-event.entity';
 import { ContestResultIntegrityService } from './contest-result-integrity.service';
@@ -14,7 +15,13 @@ import { AuthorizationModule } from '../authorization/authorization.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Contest, Signal, ContestTradeEvent, ContestResultCorrection]),
+    TypeOrmModule.forFeature([
+      Contest,
+      Signal,
+      ContestTradeEvent,
+      ContestResultCorrection,
+      ContestStandingsSnapshot,
+    ]),
     AuthorizationModule,
   ],
   controllers: [ContestsController, ContestResultsController],

@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Body, Param, UseGuards, Request } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AffiliateService } from './affiliate.service';
 import { CreateAffiliateDto } from './dto/create-affiliate.dto';
 import { TrackConversionDto } from './dto/track-conversion.dto';
 
+@ApiTags('affiliates')
 @Controller('affiliates')
 export class AffiliateController {
   constructor(private readonly affiliateService: AffiliateService) {}

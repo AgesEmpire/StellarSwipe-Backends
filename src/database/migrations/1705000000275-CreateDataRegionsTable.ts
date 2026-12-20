@@ -36,7 +36,7 @@ export class CreateDataRegionsTable1705000000275 implements MigrationInterface {
           },
           {
             name: 'country_codes',
-            type: 'simple-array',
+            type: 'text',
             isNullable: false,
           },
           {
@@ -123,7 +123,7 @@ export class CreateDataRegionsTable1705000000275 implements MigrationInterface {
           },
           {
             name: 'allowed_transfer_destinations',
-            type: 'simple-array',
+            type: 'text',
             isNullable: true,
           },
           {

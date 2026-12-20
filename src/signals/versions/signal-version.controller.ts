@@ -10,9 +10,11 @@ import {
   HttpStatus,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { SignalVersionService } from './signal-version.service';
 import { UpdateSignalDto, CopierApprovalDto } from './dto/update-signal.dto';
 
+@ApiTags('signals')
 @Controller('signals')
 export class SignalVersionController {
   constructor(private readonly versionService: SignalVersionService) {}

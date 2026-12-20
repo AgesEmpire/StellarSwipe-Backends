@@ -12,6 +12,7 @@ import {
   UseGuards,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../authorization/decorators/roles.decorator';
 import { RolesGuard } from '../authorization/guards/roles.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -31,6 +32,7 @@ interface AuthenticatedTicketRequest {
   };
 }
 
+@ApiTags('support')
 @Controller('support/tickets')
 export class TicketController {
   constructor(private readonly ticketService: TicketService) {}
@@ -52,6 +54,7 @@ export class TicketController {
 
   /** GET /support/tickets/search — Search visible ticket summaries */
   @Get('search')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('support_agent', 'admin')
   search(

@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RegionalComplianceService } from './regional-compliance.service';
 import { RegionConfigDto } from './dto/region-config.dto';
 import { ComplianceRegion, ComplianceCheckContext } from './interfaces/compliance-framework.interface';
 
+@ApiTags('compliance')
 @Controller('compliance/regional')
 export class RegionalComplianceController {
   constructor(private readonly complianceService: RegionalComplianceService) {}

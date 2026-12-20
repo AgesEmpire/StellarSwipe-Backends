@@ -5,7 +5,7 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Unique } from
  * (provider, eventId). Used to make webhook handlers idempotent against
  * retried/duplicate deliveries from providers like Stripe, M-Pesa, Paystack.
  */
-@Entity('processed_webhook_events')
+@Entity('processed_provider_webhook_events')
 @Unique(['provider', 'eventId'])
 export class ProcessedWebhookEvent {
   @PrimaryGeneratedColumn('uuid')

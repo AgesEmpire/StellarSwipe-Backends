@@ -9,13 +9,16 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { BillingService } from './billing.service';
 import { UsageTrackerService } from './usage-tracker.service';
 import { UsageReportDto } from './dto/usage-report.dto';
 import { PricingPlanDto } from './dto/pricing-plan.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@ApiTags('billing')
 @Controller('billing')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class BillingController {
   constructor(

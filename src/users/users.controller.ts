@@ -16,7 +16,7 @@ import {
     ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AvatarFile, AvatarService, MAX_AVATAR_SIZE_BYTES } from './avatar/avatar.service';
 import { AvatarSizeLimitInterceptor } from './avatar/avatar-size-limit.interceptor';
@@ -26,6 +26,7 @@ import { UpdatePreferenceDto } from './dto/update-preference.dto';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
 
+@ApiTags('users')
 @Controller('users')
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class UsersController {

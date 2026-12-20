@@ -6,10 +6,13 @@ import { join } from 'path';
 import { AppModule } from './app.module';
 import { LOCAL_UPLOADS_DIR } from './storage/local-storage.provider';
 import { AVATAR_KEY_PREFIX } from './users/avatar/avatar.service';
+import { setupSwagger } from './config/swagger.config';
 
 const PROTECTED_HEADERS = ['authorization', 'host', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'];
 
 const DEFAULT_MAX_JSON_DEPTH = 32;
+
+const PRODUCTION_ENVIRONMENTS = ['production', 'mainnet'];
 
 const STELLAR_NETWORKS: Record<string, { passphrase: string; horizonSuffix: string; sorobanSuffix: string }> = {
   testnet: {
@@ -143,14 +146,14 @@ function createJsonDepthGuard(maxDepth: number) {
  * Resolve whether API documentation (OpenAPI JSON + interactive Swagger UI)
  * should be exposed for this deployment (#1406).
  *
- * Docs are disabled by default so production deployments never expose
- * interactive documentation publicly. Enabling them requires an explicit,
- * validated configuration value; invalid values fail fast at bootstrap.
+ * Docs are served by default outside production and disabled by default in
+ * production (mainnet), so production never exposes interactive documentation
+ * unless DOCS_ENABLED says so explicitly. Invalid values fail fast at bootstrap.
  */
 function resolveDocsEnabled(configService: ConfigService): boolean {
   const raw = configService.get<string | boolean>('app.docsEnabled');
   if (raw === undefined || raw === null || raw === '') {
-    return false;
+    return !PRODUCTION_ENVIRONMENTS.includes(process.env.NODE_ENV ?? '');
   }
   if (typeof raw === 'boolean') {
     return raw;
@@ -437,7 +440,7 @@ async function bootstrap() {
   );
 
   if (docsEnabled) {
-    // Swagger setup is configured elsewhere when docs are explicitly enabled.
+    setupSwagger(app);
   }
 
   await app.listen(process.env.PORT ? Number(process.env.PORT) : 3000);

@@ -1,11 +1,12 @@
 import { Controller, Get, Post, Delete, UseGuards, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { WalletStatusService } from './wallet-status.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentWallet } from '../common/decorators/current-wallet.decorator';
 import { XlmBalanceBreakdownService } from './xlm-balance-breakdown.service';
 import { XlmBalanceBreakdownDto } from './dto/xlm-balance-breakdown.dto';
 
+@ApiTags('wallet')
 @Controller('wallet')
 export class WalletStatusController {
   constructor(
@@ -35,6 +36,7 @@ export class WalletStatusController {
     return this.walletStatusService.getStatus(sessionId, walletAddress, walletProvider);
   }
 
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Post('refresh')
   refresh(
@@ -44,6 +46,7 @@ export class WalletStatusController {
     return this.walletStatusService.refresh(sessionId, walletAddress);
   }
 
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Delete('disconnect')
   disconnect(@Query('sessionId') sessionId: string) {

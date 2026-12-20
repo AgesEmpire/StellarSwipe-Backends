@@ -32,8 +32,6 @@ src/api-keys/
 │   └── api-key-usage.dto.ts        # Response DTOs (20 lines)
 ├── decorators/
 │   └── require-scopes.decorator.ts # Scope decorator (5 lines)
-├── migrations/
-│   └── 1708720157000-CreateApiKeysTable.ts # DB migration (85 lines)
 ├── examples/
 │   └── example.controller.ts       # Usage examples (82 lines)
 ├── README.md                        # Full documentation (350 lines)
@@ -41,6 +39,8 @@ src/api-keys/
 └── VALIDATION.md                    # Validation checklist (400 lines)
 
 Total: 14 files, ~1,767 lines of code + documentation
+
+The table is created by `src/database/migrations/1708720157000-CreateApiKeysTable.ts`.
 ```
 
 ### Integration Points

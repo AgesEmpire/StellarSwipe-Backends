@@ -13,6 +13,7 @@ import {
   HttpStatus,
   Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { SubscriptionsService } from './subscriptions.service';
 import { CreateTierDto, UpdateTierDto } from './dto/create-tier.dto';
 import { SubscribeDto, CancelSubscriptionDto } from './dto/subscribe.dto';
@@ -40,6 +41,7 @@ import { SubscribeDto, CancelSubscriptionDto } from './dto/subscribe.dto';
  * Revenue
  *   GET    /subscriptions/revenue/:providerId        – provider revenue report
  */
+@ApiTags('subscriptions')
 @Controller('subscriptions')
 // @UseGuards(JwtAuthGuard) // Uncomment and attach your auth guard
 export class SubscriptionsController {
