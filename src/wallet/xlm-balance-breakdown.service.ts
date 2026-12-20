@@ -69,13 +69,20 @@ export class XlmBalanceBreakdownService {
     const reserved = required < current ? required : current;
     const spendable = current - reserved;
     const shortfall = required > current ? required - current : 0n;
+    const asOf = new Date().toISOString();
+    const settledAmount = fromStroops(current);
+    const reservedAmount = fromStroops(reserved);
+    const availableAmount = fromStroops(spendable);
 
     return {
       accountId,
       asset: 'XLM',
-      currentBalance: fromStroops(current),
-      reservedBalance: fromStroops(reserved),
-      spendableBalance: fromStroops(spendable),
+      currentBalance: settledAmount,
+      reservedBalance: reservedAmount,
+      spendableBalance: availableAmount,
+      settled: { amount: settledAmount, asset: 'XLM', assetIssuer: null, asOf },
+      reserved: { amount: reservedAmount, asset: 'XLM', assetIssuer: null, asOf },
+      available: { amount: availableAmount, asset: 'XLM', assetIssuer: null, asOf },
       reserveShortfall: fromStroops(shortfall),
       reserve: {
         baseReserve: fromStroops(baseReserve),
