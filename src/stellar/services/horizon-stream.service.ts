@@ -57,6 +57,13 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
   private watchedAccounts = new Set<string>();
   private streamCursors = new Map<string, StreamCursor>();
   private cursorWrites = new Map<string, Promise<void>>();
+  /**
+   * Paging tokens whose handlers have committed. A token is only added after
+   * every handler resolved, so a failed batch leaves the cursor untouched and
+   * the replay after reconnect re-delivers the uncommitted events.
+   */
+  private committedTokens = new Map<string, Set<string>>();
+  private liveQueues = new Map<string, Promise<void>>();
 
   private readonly MAX_RECONNECT_DELAY = 60000; // 1 minute
   private readonly INITIAL_RECONNECT_DELAY = 1000; // 1 second
@@ -169,7 +176,7 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
     for (let pages = 1; ; pages++) {
       const records = (page?.records ?? []) as any[];
       for (const record of records) {
-        if (this.dispatchEvent(streamType, publicKey, record, 'backfill')) {
+        if (await this.dispatchEvent(streamType, publicKey, record, 'backfill')) {
           replayed++;
         }
       }
@@ -200,10 +207,9 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
     }
 
     const stream = builder.stream({
-      onmessage: (event: any) =>
-        streamType === 'transaction'
-          ? this.handleTransactionEvent(publicKey, event)
-          : this.handleEffectEvent(publicKey, event),
+      onmessage: (event: any) => {
+        void this.handleLiveEvent(streamType, publicKey, event);
+      },
       onerror: (error: any) => this.handleStreamError(streamKey, publicKey, error),
       reconnectTimeout: this.INITIAL_RECONNECT_DELAY,
     });
@@ -212,36 +218,43 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`Started ${streamType} stream for account: ${publicKey}`);
   }
 
-  private handleTransactionEvent(accountId: string, event: any): void {
-    if (this.dispatchEvent('transaction', accountId, event, 'live')) {
-      this.persistCursor(`transactions_${accountId}`).catch((error) =>
-        this.logger.error(`Failed to persist cursor for ${accountId}:`, error),
-      );
-    }
-  }
-
-  private handleEffectEvent(accountId: string, event: any): void {
-    if (this.dispatchEvent('effects', accountId, event, 'live')) {
-      this.persistCursor(`effects_${accountId}`).catch((error) =>
-        this.logger.error(`Failed to persist cursor for ${accountId}:`, error),
-      );
-    }
+  /**
+   * Live events are handled one at a time per stream so the cursor advances in
+   * delivery order and only after the handlers for an event have committed.
+   */
+  private handleLiveEvent(streamType: StreamType, accountId: string, event: any): Promise<void> {
+    const streamKey = this.streamKey(streamType, accountId);
+    const previous = this.liveQueues.get(streamKey) ?? Promise.resolve();
+    const next = previous
+      .catch(() => undefined)
+      .then(async () => {
+        if (await this.dispatchEvent(streamType, accountId, event, 'live')) {
+          await this.persistCursor(streamKey).catch((error) =>
+            this.logger.error(`Failed to persist cursor for ${streamKey}:`, error),
+          );
+        }
+      });
+    this.liveQueues.set(streamKey, next);
+    return next;
   }
 
   /**
-   * Emits one Horizon record and advances the in-memory cursor.
-   * Returns false when the record was a duplicate or could not be processed.
+   * Emits one Horizon record and, once every handler has committed, advances
+   * the in-memory cursor. Returns false when the record was a duplicate or a
+   * handler failed — in which case the cursor is left where it was so the
+   * event is replayed after reconnect.
    */
-  private dispatchEvent(
+  private async dispatchEvent(
     streamType: StreamType,
     accountId: string,
     event: any,
     source: HorizonEventSource,
-  ): boolean {
+  ): Promise<boolean> {
     const streamKey = this.streamKey(streamType, accountId);
+    const pagingToken: string | undefined = event?.paging_token;
     try {
-      if (this.isDuplicate(streamKey, event?.paging_token)) {
-        this.logger.debug(`Ignoring duplicate ${streamType} event ${event.paging_token} for ${accountId}`);
+      if (this.isDuplicate(streamKey, pagingToken)) {
+        this.logger.debug(`Ignoring duplicate ${streamType} event ${pagingToken} for ${accountId}`);
         return false;
       }
 
@@ -257,7 +270,11 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
           type: 'transaction',
           data: event,
         };
-        this.eventEmitter.emit('horizon.transaction', { accountId, event: streamEvent, source });
+        await this.eventEmitter.emitAsync('horizon.transaction', {
+          accountId,
+          event: streamEvent,
+          source,
+        });
         this.logger.debug(`Transaction event processed for ${accountId}: ${event.hash}`);
       } else {
         const streamEvent: HorizonStreamEvent = {
@@ -271,10 +288,15 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
           type: 'effect',
           data: event,
         };
-        this.eventEmitter.emit('horizon.effect', { accountId, event: streamEvent, source });
+        await this.eventEmitter.emitAsync('horizon.effect', {
+          accountId,
+          event: streamEvent,
+          source,
+        });
         this.logger.debug(`Effect event processed for ${accountId}: ${event.type}`);
       }
 
+      if (pagingToken) this.markCommitted(streamKey, pagingToken);
       this.updateStreamCursor(streamKey, event.paging_token);
       return true;
     } catch (error) {
@@ -283,9 +305,25 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private markCommitted(streamKey: string, pagingToken: string): void {
+    let tokens = this.committedTokens.get(streamKey);
+    if (!tokens) {
+      tokens = new Set<string>();
+      this.committedTokens.set(streamKey, tokens);
+    }
+    tokens.add(pagingToken);
+  }
+
+  /**
+   * A record is a duplicate when its paging token is at or before the cursor,
+   * or when it was already committed — the latter covers replays after a
+   * reconnect where the cursor could not be advanced past a failed event.
+   */
   private isDuplicate(streamKey: string, pagingToken: string | undefined): boolean {
+    if (!pagingToken) return false;
+    if (this.committedTokens.get(streamKey)?.has(pagingToken)) return true;
     const cursor = this.streamCursors.get(streamKey)?.cursor;
-    if (!pagingToken || !cursor) return false;
+    if (!cursor) return false;
     try {
       return comparePagingTokens(pagingToken, cursor) <= 0;
     } catch {
