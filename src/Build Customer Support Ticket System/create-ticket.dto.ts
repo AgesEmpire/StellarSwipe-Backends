@@ -11,13 +11,51 @@ import {
   MaxLength,
   Max,
   Min,
+  registerDecorator,
+  ValidationArguments,
+  ValidationOptions,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   TicketPriority,
   TicketCategory,
   TicketStatus,
+  isAllowedTicketCategoryPriority,
 } from './support-ticket.entity';
+
+/**
+ * Validates that the decorated priority is permitted for the category on the
+ * same payload, per the typed support ticket policy.
+ */
+export function IsAllowedTicketPriority(
+  validationOptions?: ValidationOptions,
+) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isAllowedTicketPriority',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown, args: ValidationArguments) {
+          if (value === undefined || value === null) return true;
+          const category = (args.object as { category?: TicketCategory })
+            .category;
+          if (!category) return true;
+          return isAllowedTicketCategoryPriority(
+            category,
+            value as TicketPriority,
+          );
+        },
+        defaultMessage(args: ValidationArguments) {
+          const category = (args.object as { category?: TicketCategory })
+            .category;
+          return `priority ${String(args.value)} is not allowed for category ${String(category)}`;
+        },
+      },
+    });
+  };
+}
 
 export class CreateTicketDto {
   @IsString()
@@ -34,6 +72,7 @@ export class CreateTicketDto {
   category: TicketCategory;
 
   @IsEnum(TicketPriority)
+  @IsAllowedTicketPriority()
   @IsOptional()
   priority?: TicketPriority;
 
