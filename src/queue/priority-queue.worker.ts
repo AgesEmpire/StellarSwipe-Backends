@@ -4,8 +4,13 @@ import { Job, Queue } from 'bull';
 import { PermanentError } from '../common/retry';
 import { Bulkhead, BulkheadMetrics } from '../stellar/bulkhead/bulkhead';
 import {
+  UnsupportedPayloadVersionError,
+  VersionedPayloadSchema,
+} from './payload-versioning';
+import {
   CRITICAL_QUEUE,
   LOW_PRIORITY_QUEUE,
+  PRIORITY_JOB_SCHEMA,
   PRIORITY_QUEUE,
   PriorityJobData,
   PriorityQueueService,
@@ -31,6 +36,26 @@ export interface PriorityJobExecutionContext {
 }
 
 const CANCELLED_JOB_RESULT = { status: 'cancelled' } as const;
+
+/**
+ * #1429 — A job whose payload schema version this build cannot handle is
+ * parked here instead of being executed or discarded, so operators can
+ * inspect it. Only safe diagnostic metadata is retained (never the raw
+ * payload, which may contain secrets or PII).
+ */
+export interface QuarantinedPayloadJob {
+  queueName: string;
+  jobId: string;
+  jobName: string;
+  schema: string;
+  schemaVersion: unknown;
+  supportedVersion: number;
+  reason: string;
+  attemptsMade: number;
+  quarantinedAt: string;
+}
+
+const QUARANTINED_JOB_RESULT = { status: 'quarantined' } as const;
 
 export class JobCancellationRequestedError extends Error {
   constructor(jobId: string | number) {
