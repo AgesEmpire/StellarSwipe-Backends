@@ -155,6 +155,73 @@ export class SignalsService {
   }
 
   /**
+   * Preview a signal publication: applies the same DTO normalization and
+   * business validations as publication, but creates no signal, emits no
+   * events and triggers no notifications.
+   */
+  async preview(dto: CreateSignalDto): Promise<Signal> {
+    const entry = parseFloat(dto.entryPrice);
+    const target = parseFloat(dto.targetPrice);
+    const stop = dto.stopLossPrice ? parseFloat(dto.stopLossPrice) : null;
+
+    if (entry <= 0) {
+      throw new BadRequestException('entryPrice must be positive');
+    }
+    if (target <= 0) {
+      throw new BadRequestException('targetPrice must be positive');
+    }
+
+    if (dto.type === SignalType.BUY) {
+      if (target <= entry) {
+        throw new BadRequestException(
+          'For BUY signals, targetPrice must exceed entryPrice',
+        );
+      }
+      if (stop !== null && stop >= entry) {
+        throw new BadRequestException(
+          'For BUY signals, stopLossPrice must be below entryPrice',
+        );
+      }
+    } else {
+      if (target >= entry) {
+        throw new BadRequestException(
+          'For SELL signals, targetPrice must be below entryPrice',
+        );
+      }
+      if (stop !== null && stop <= entry) {
+        throw new BadRequestException(
+          'For SELL signals, stopLossPrice must be above entryPrice',
+        );
+      }
+    }
+
+    if (dto.expiresAt) {
+      const expiresAt = new Date(dto.expiresAt);
+      const minExpiry = new Date(Date.now() + 60 * 60 * 1000);
+      if (expiresAt <= minExpiry) {
+        throw new BadRequestException(
+          'expiresAt must be at least 1h in the future',
+        );
+      }
+    }
+
+    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7);
+
+    return this.signalRepository.create({
+      providerId: dto.providerId,
+      baseAsset: dto.baseAsset,
+      counterAsset: dto.counterAsset,
+      type: dto.type,
+      entryPrice: dto.entryPrice,
+      targetPrice: dto.targetPrice,
+      stopLossPrice: dto.stopLossPrice ?? null,
+      expiresAt,
+      status: SignalStatus.ACTIVE,
+    });
+  }
+
+  /**
    * Publish a single outbox record and mark it delivered only after the
    * broker acknowledges. Safe to call repeatedly (crash recovery / retries).
    */

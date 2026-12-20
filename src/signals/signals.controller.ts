@@ -98,6 +98,19 @@ export class SignalsController {
   }
 
   /**
+   * POST /signals/preview
+   *
+   * Runs the same DTO normalization and business validations as publication
+   * without creating a signal, emitting events or triggering notifications.
+   */
+  @Post('preview')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes(ApiKeyScope.SIGNALS_WRITE)
+  async previewSignal(@Body() body: CreateSignalDto): Promise<Signal> {
+    return this.signalsService.preview(body);
+  }
+
+  /**
    * GET /signals
    *
    * Paginated signal feed. Supports both cursor-based and offset pagination.
