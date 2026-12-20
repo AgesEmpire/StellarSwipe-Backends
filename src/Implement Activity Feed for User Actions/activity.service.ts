@@ -2,12 +2,19 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, LessThan } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Activity, ActivityType } from './entities/activity.entity';
+import {
+  Activity,
+  ActivityFeedPreference,
+  ActivityType,
+  DEFAULT_ACTIVITY_FEED_CATEGORIES,
+} from './entities/activity.entity';
 import {
   ActivityFeedQueryDto,
   ActivityFeedResponseDto,
+  ActivityPreferencesResponseDto,
   ActivityResponseDto,
   LogActivityDto,
+  UpdateActivityPreferencesDto,
 } from './dto/activity-feed.dto';
 import { ActivityGateway } from './activity.gateway';
 import { validateActivityPayload } from './activity-event.registry';
@@ -25,8 +32,74 @@ export class ActivityService {
   constructor(
     @InjectRepository(Activity)
     private readonly activityRepo: Repository<Activity>,
+    @InjectRepository(ActivityFeedPreference)
+    private readonly preferenceRepo: Repository<ActivityFeedPreference>,
     private readonly activityGateway: ActivityGateway,
   ) {}
+
+  /**
+   * Resolve the categories a user wants in their feed.
+   * Users without a stored preference get all categories (documented default).
+   */
+  async getEnabledCategories(userId: string): Promise<ActivityType[]> {
+    const pref = await this.preferenceRepo.findOne({ where: { userId } });
+    if (!pref || pref.enabledCategories.length === 0) {
+      return [...DEFAULT_ACTIVITY_FEED_CATEGORIES];
+    }
+    return pref.enabledCategories;
+  }
+
+  async getPreferences(
+    userId: string,
+  ): Promise<ActivityPreferencesResponseDto> {
+    const pref = await this.preferenceRepo.findOne({ where: { userId } });
+    const isDefault = !pref || pref.enabledCategories.length === 0;
+    return {
+      userId,
+      enabledCategories: isDefault
+        ? [...DEFAULT_ACTIVITY_FEED_CATEGORIES]
+        : pref.enabledCategories,
+      isDefault,
+    };
+  }
+
+  /**
+   * Store per-user feed categories. An empty/omitted list resets to defaults.
+   * Only preferences change — source Activity rows are untouched.
+   */
+  async updatePreferences(
+    userId: string,
+    dto: UpdateActivityPreferencesDto,
+  ): Promise<ActivityPreferencesResponseDto> {
+    const categories = dto.categories ?? [];
+    const isDefault = categories.length === 0;
+    const enabledCategories = isDefault
+      ? [...DEFAULT_ACTIVITY_FEED_CATEGORIES]
+      : Array.from(new Set(categories));
+
+    const existing = await this.preferenceRepo.findOne({ where: { userId } });
+    if (existing) {
+      existing.enabledCategories = isDefault ? [] : enabledCategories;
+      existing.updatedAt = new Date();
+      await this.preferenceRepo.save(existing);
+    } else {
+      await this.preferenceRepo.save(
+        this.preferenceRepo.create({
+          userId,
+          enabledCategories: isDefault ? [] : enabledCategories,
+          updatedAt: new Date(),
+        }),
+      );
+    }
+
+    return { userId, enabledCategories, isDefault };
+  }
+
+  async resetPreferences(
+    userId: string,
+  ): Promise<ActivityPreferencesResponseDto> {
+    return this.updatePreferences(userId, { categories: [] });
+  }
 
   /**
    * Log a new activity. Returns null if rate-limited.
@@ -66,6 +139,10 @@ export class ActivityService {
     const where: any = { userId };
     if (type && type.length > 0) {
       where.type = In(type);
+    } else {
+      // Apply per-user category preferences (defaults to all categories).
+      const enabled = await this.getEnabledCategories(userId);
+      where.type = In(enabled);
     }
 
     const [activities, total] = await this.activityRepo.findAndCount({

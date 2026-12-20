@@ -48,6 +48,30 @@ export class ActivityFeedResponseDto {
   hasMore: boolean;
 }
 
+export class UpdateActivityPreferencesDto {
+  @ApiPropertyOptional({
+    description:
+      'Activity categories to show in the feed. Omit or send an empty array to reset to defaults (all categories).',
+    example: ['TRADE_EXECUTED', 'SWIPE_RIGHT'],
+    isArray: true,
+    enum: ActivityType,
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.split(',').map((v: string) => v.trim())
+      : value,
+  )
+  @IsEnum(ActivityType, { each: true })
+  categories?: ActivityType[];
+}
+
+export class ActivityPreferencesResponseDto {
+  userId: string;
+  enabledCategories: ActivityType[];
+  isDefault: boolean;
+}
+
 export class LogActivityDto {
   userId: string;
   type: ActivityType;
