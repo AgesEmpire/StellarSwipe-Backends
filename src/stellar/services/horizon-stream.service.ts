@@ -16,6 +16,81 @@ export const HORIZON_BACKFILL_PAGE_LIMIT = 200;
 /** Upper bound on pages replayed per reconnect; the live stream resumes from the cursor after it. */
 export const HORIZON_BACKFILL_MAX_PAGES = 500;
 
+/** Defaults for the bounded, resumable historical backfill worker (#1608). */
+export const HORIZON_BACKFILL_DEFAULT_PAGE_SIZE = 200;
+export const HORIZON_BACKFILL_DEFAULT_CONCURRENCY = 4;
+export const HORIZON_BACKFILL_DEFAULT_MAX_ATTEMPTS = 4;
+export const HORIZON_BACKFILL_DEFAULT_BASE_DELAY_MS = 500;
+export const HORIZON_BACKFILL_DEFAULT_MAX_DELAY_MS = 30_000;
+
+/** Checkpoint-table key prefix for historical backfill ranges. */
+export const HORIZON_BACKFILL_CHECKPOINT_PREFIX = 'horizon-backfill:';
+
+/** A single cursor range to backfill, inclusive of `from` and exclusive of `to`. */
+export interface BackfillRange {
+  from: string;
+  to?: string;
+}
+
+/** Tunables for a backfill run. Every value is clamped to a safe bound. */
+export interface BackfillOptions {
+  pageSize?: number;
+  concurrency?: number;
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+}
+
+/** Progress of one range, reported on completion or failure. */
+export interface BackfillRangeProgress {
+  range: BackfillRange;
+  status: 'completed' | 'failed';
+  pages: number;
+  events: number;
+  cursor?: string;
+  error?: string;
+}
+
+/** Aggregate progress of a backfill run. */
+export interface BackfillProgress {
+  totalRanges: number;
+  completedRanges: number;
+  failedRanges: number;
+  pages: number;
+  events: number;
+  ranges: BackfillRangeProgress[];
+}
+
+/** Raised when a range cannot be completed after all retry attempts. */
+export class BackfillRangeError extends Error {
+  constructor(
+    readonly range: BackfillRange,
+    readonly cursor: string | undefined,
+    readonly attempts: number,
+    cause: unknown,
+  ) {
+    super(
+      `Backfill range ${range.from}..${range.to ?? 'head'} failed after ${attempts} attempt(s): ${
+        (cause as Error)?.message ?? String(cause)
+      }`,
+    );
+    this.name = 'BackfillRangeError';
+  }
+}
+
+/** Parses a Retry-After header (seconds or HTTP date) into milliseconds. */
+export function parseRetryAfterHeader(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = Array.isArray(value) ? value[0] : value;
+  const text = String(raw).trim();
+  if (!text) return undefined;
+  const seconds = Number(text);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1000));
+  const date = Date.parse(text);
+  if (Number.isNaN(date)) return undefined;
+  return Math.max(0, date - Date.now());
+}
+
 /**
  * Orders Horizon paging tokens. Transaction tokens are integers; effect
  * tokens are `<operationId>-<index>`. Both compare numerically part by part.
@@ -67,6 +142,10 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
 
   private readonly MAX_RECONNECT_DELAY = 60000; // 1 minute
   private readonly INITIAL_RECONNECT_DELAY = 1000; // 1 second
+
+  /** In-flight historical backfill runs, keyed by run id. */
+  private readonly backfillRuns = new Map<string, BackfillProgress>();
+  private backfillRunSeq = 0;
 
   constructor(
     private stellarConfig: StellarConfigService,
@@ -195,6 +274,225 @@ export class HorizonStreamService implements OnModuleInit, OnModuleDestroy {
     }
 
     return replayed;
+  }
+
+  /**
+   * Backfills historical events for a set of cursor ranges (#1608).
+   *
+   * - Each range is paged from its durable checkpoint (or `range.from`) up to
+   *   `range.to`, persisting a checkpoint after every page so a crash or a
+   *   restart resumes exactly where it stopped.
+   * - Ranges run with bounded concurrency; each page request is bounded by
+   *   `pageSize` and retried with exponential backoff, honouring a
+   *   `Retry-After` header on 429 responses.
+   * - Progress is reported per range and in aggregate; a failing range is
+   *   recorded with its error and does not abort the other ranges.
+   */
+  async backfillRanges(
+    streamType: StreamType,
+    publicKey: string,
+    ranges: BackfillRange[],
+    options: BackfillOptions = {},
+  ): Promise<BackfillProgress> {
+    const pageSize = this.clamp(
+      options.pageSize ?? HORIZON_BACKFILL_DEFAULT_PAGE_SIZE,
+      1,
+      HORIZON_BACKFILL_PAGE_LIMIT,
+    );
+    const concurrency = this.clamp(
+      options.concurrency ?? HORIZON_BACKFILL_DEFAULT_CONCURRENCY,
+      1,
+      16,
+    );
+    const maxAttempts = this.clamp(
+      options.maxAttempts ?? HORIZON_BACKFILL_DEFAULT_MAX_ATTEMPTS,
+      1,
+      10,
+    );
+    const baseDelayMs = Math.max(0, options.baseDelayMs ?? HORIZON_BACKFILL_DEFAULT_BASE_DELAY_MS);
+    const maxDelayMs = Math.max(
+      baseDelayMs,
+      options.maxDelayMs ?? HORIZON_BACKFILL_DEFAULT_MAX_DELAY_MS,
+    );
+
+    const runId = `backfill-${++this.backfillRunSeq}`;
+    const progress: BackfillProgress = {
+      totalRanges: ranges.length,
+      completedRanges: 0,
+      failedRanges: 0,
+      pages: 0,
+      events: 0,
+      ranges: [],
+    };
+    this.backfillRuns.set(runId, progress);
+
+    try {
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < ranges.length) {
+          const range = ranges[next++];
+          const result = await this.backfillRange(streamType, publicKey, range, {
+            pageSize,
+            maxAttempts,
+            baseDelayMs,
+            maxDelayMs,
+          });
+          progress.ranges.push(result);
+          progress.pages += result.pages;
+          progress.events += result.events;
+          if (result.status === 'completed') progress.completedRanges++;
+          else progress.failedRanges++;
+          this.logger.log(
+            `Backfill ${streamType} range ${range.from}..${range.to ?? 'head'} ` +
+              `${result.status}: ${result.events} event(s) over ${result.pages} page(s)` +
+              (result.error ? ` — ${result.error}` : ''),
+          );
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, Math.max(ranges.length, 1)) }, () => worker()),
+      );
+      return progress;
+    } finally {
+      this.backfillRuns.delete(runId);
+    }
+  }
+
+  /** Progress of the backfill runs currently in flight. */
+  getBackfillProgress(): BackfillProgress[] {
+    return Array.from(this.backfillRuns.values());
+  }
+
+  private async backfillRange(
+    streamType: StreamType,
+    publicKey: string,
+    range: BackfillRange,
+    opts: Required<Pick<BackfillOptions, 'pageSize' | 'maxAttempts' | 'baseDelayMs' | 'maxDelayMs'>>,
+  ): Promise<BackfillRangeProgress> {
+    const checkpointKey = `${HORIZON_BACKFILL_CHECKPOINT_PREFIX}${this.streamKey(
+      streamType,
+      publicKey,
+    )}:${range.from}:${range.to ?? 'head'}`;
+
+    let cursor = await this.loadBackfillCursor(checkpointKey, range.from);
+    let pages = 0;
+    let events = 0;
+
+    try {
+      for (;;) {
+        const page = await this.fetchBackfillPage(
+          streamType,
+          publicKey,
+          cursor,
+          opts.pageSize,
+          opts,
+        );
+        const records = (page?.records ?? []) as any[];
+        pages++;
+
+        for (const record of records) {
+          if (range.to && comparePagingTokens(record.paging_token, range.to) >= 0) break;
+          if (this.dispatchEvent(streamType, publicKey, record, 'backfill')) events++;
+        }
+
+        const lastToken = records[records.length - 1]?.paging_token;
+        if (lastToken) {
+          cursor = lastToken;
+          await this.saveBackfillCursor(checkpointKey, cursor);
+        }
+
+        if (records.length < opts.pageSize) break;
+        if (range.to && lastToken && comparePagingTokens(lastToken, range.to) >= 0) break;
+      }
+
+      return { range, status: 'completed', pages, events, cursor };
+    } catch (error) {
+      return {
+        range,
+        status: 'failed',
+        pages,
+        events,
+        cursor,
+        error: (error as Error)?.message ?? String(error),
+      };
+    }
+  }
+
+  /** Fetches one page, retrying transient failures with rate-aware backoff. */
+  private async fetchBackfillPage(
+    streamType: StreamType,
+    publicKey: string,
+    cursor: string,
+    pageSize: number,
+    opts: Required<Pick<BackfillOptions, 'maxAttempts' | 'baseDelayMs' | 'maxDelayMs'>>,
+  ): Promise<any> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= opts.maxAttempts; attempt++) {
+      try {
+        return await this.callBuilder(streamType, publicKey)
+          .cursor(cursor)
+          .order('asc')
+          .limit(pageSize)
+          .call();
+      } catch (error) {
+        lastError = error;
+        if (attempt === opts.maxAttempts || !this.isRetryableBackfillError(error)) break;
+        const delay = this.backfillRetryDelay(attempt, error, opts);
+        this.logger.warn(
+          `Backfill page request failed (attempt ${attempt}/${opts.maxAttempts}): ` +
+            `${(error as Error)?.message ?? error}. Retrying in ${delay}ms`,
+        );
+        await this.sleep(delay);
+      }
+    }
+    throw lastError;
+  }
+
+  private isRetryableBackfillError(error: any): boolean {
+    const status = error?.response?.status;
+    if (status) return status === 429 || status >= 500;
+    return true;
+  }
+
+  private backfillRetryDelay(
+    attempt: number,
+    error: any,
+    opts: Required<Pick<BackfillOptions, 'baseDelayMs' | 'maxDelayMs'>>,
+  ): number {
+    if (error?.response?.status === 429) {
+      const retryAfterMs = parseRetryAfterHeader(error.response.headers?.['retry-after']);
+      if (retryAfterMs !== undefined) return Math.min(retryAfterMs, opts.maxDelayMs);
+    }
+    const exponential = opts.baseDelayMs * Math.pow(2, attempt - 1);
+    return Math.min(exponential, opts.maxDelayMs);
+  }
+
+  private async loadBackfillCursor(checkpointKey: string, fallback: string): Promise<string> {
+    try {
+      const row = await this.checkpointRepo.findOne({ where: { key: checkpointKey } });
+      if (row?.cursor) return row.cursor;
+    } catch (error) {
+      this.logger.error(`Failed to load backfill checkpoint ${checkpointKey}:`, error);
+    }
+    return fallback;
+  }
+
+  private async saveBackfillCursor(checkpointKey: string, cursor: string): Promise<void> {
+    try {
+      await this.checkpointRepo.upsert({ key: checkpointKey, cursor }, ['key']);
+    } catch (error) {
+      this.logger.error(`Failed to persist backfill checkpoint ${checkpointKey}:`, error);
+    }
+  }
+
+  private clamp(value: number, min: number, max: number): number {
+    if (!Number.isFinite(value)) return min;
+    return Math.min(max, Math.max(min, Math.floor(value)));
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private openLiveStream(streamType: StreamType, publicKey: string): void {
