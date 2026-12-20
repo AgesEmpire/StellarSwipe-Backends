@@ -217,10 +217,16 @@ export class StellarProviderService {
   }
 
   private serverFor(url: string): StellarSdk.Horizon.Server {
-    let server = this.servers.get(url);
+    // #1605 — key the client pool by network scope as well as URL so a
+    // Horizon client can never be reused across testnet and mainnet.
+    const scope =
+      this.stellarConfig.networkScope ??
+      (this.stellarConfig.network === 'public' ? 'public' : 'testnet');
+    const key = `${scope}:${url}`;
+    let server = this.servers.get(key);
     if (!server) {
       server = new StellarSdk.Horizon.Server(url);
-      this.servers.set(url, server);
+      this.servers.set(key, server);
     }
     return server;
   }
