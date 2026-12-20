@@ -8,16 +8,17 @@ import {
 } from './dto/leaderboard-query.dto';
 import { LeaderboardRepository } from './leaderboard.repository';
 import {
+  LeaderboardPeriodSnapshot,
   LeaderboardResponse,
   ProviderLeaderboardEntry,
   UserLeaderboardEntry,
 } from './leaderboard.types';
 
-interface LeaderboardSnapshot<T> {
-  entries: T[];
-  asOf: string;
-  complete: boolean;
-}
+type LeaderboardSnapshot<T> = LeaderboardPeriodSnapshot<
+  T extends ProviderLeaderboardEntry
+    ? ProviderLeaderboardEntry
+    : UserLeaderboardEntry
+>;
 
 @Injectable()
 export class LeaderboardService {
