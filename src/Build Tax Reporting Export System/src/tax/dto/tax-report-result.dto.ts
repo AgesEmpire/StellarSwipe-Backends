@@ -1,4 +1,7 @@
+import { TaxReportManifest } from '../tax-report.types';
+
 export class TaxReportResultDto {
+  manifest: TaxReportManifest;
   taxYear: number;
   method: 'FIFO' | 'LIFO';
   transactions: Array<{
