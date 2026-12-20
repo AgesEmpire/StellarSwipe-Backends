@@ -131,6 +131,7 @@ import { WatchlistModule } from './watchlist/watchlist.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { TracingModule } from './tracing/tracing.module';
 import { SearchModule } from './search/search.module';
+import { AiFeedbackModule } from './ai-feedback/ai-feedback.module';
 
 const REQUIRED_TIMESTAMP_PRECISION = 3;
 const DATABASE_TIME_ZONE_PATTERN = /^[A-Za-z0-9_+/:.-]+$/;
@@ -432,6 +433,7 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     TracingModule,
     TenancyModule,
     SearchModule,
+    AiFeedbackModule,
   ],
   controllers: [],
   providers: [
