@@ -39,6 +39,7 @@ const mockRpcServer = {
 
 const mockStellarConfig = {
   sorobanRpcUrl: 'https://soroban-testnet.stellar.org',
+  network: 'testnet',
   networkPassphrase: 'Test SDF Network ; September 2015',
   apiTimeout: 10000,
   maxRetries: 2,
@@ -159,6 +160,91 @@ describe('ContractDeploymentService', () => {
     expect(status?.status).toBe('failed');
     expect(status?.attempts).toBeGreaterThan(0);
     expect(status?.lastError).toBeDefined();
+    jest.useRealTimers();
+  });
+
+  it('records network, contract ID, WASM hash and observed ledger', async () => {
+    setupSuccessfulDeploy();
+    mockRpcServer.getTransaction.mockResolvedValue({
+      status: 'SUCCESS',
+      hash: 'txhash123',
+      ledger: 4242,
+    });
+    jest.useFakeTimers();
+
+    const promise = service.deployContract({
+      ...baseOptions,
+      idempotencyKey: 'deploy-meta',
+    });
+    await jest.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.network).toBe('testnet');
+    expect(result.contractId).toBe('txhash123');
+    expect(result.wasmHash).toBe('deadbeef');
+    expect(result.observedLedger).toBe(4242);
+    jest.useRealTimers();
+  });
+
+  it('tracks separate testnet and mainnet deployments', async () => {
+    setupSuccessfulDeploy();
+    jest.useFakeTimers();
+
+    const testnet = service.deployContract({
+      ...baseOptions,
+      idempotencyKey: 'deploy-testnet',
+      network: 'testnet',
+    });
+    await jest.runAllTimersAsync();
+    const testnetResult = await testnet;
+
+    const mainnet = service.deployContract({
+      ...baseOptions,
+      idempotencyKey: 'deploy-mainnet',
+      network: 'mainnet',
+    });
+    await jest.runAllTimersAsync();
+    const mainnetResult = await mainnet;
+
+    expect(testnetResult.network).toBe('testnet');
+    expect(mainnetResult.network).toBe('mainnet');
+    expect(
+      service.getDeploymentVersions('testnet', testnetResult.contractId!),
+    ).toHaveLength(1);
+    expect(
+      service.getDeploymentVersions('mainnet', mainnetResult.contractId!),
+    ).toHaveLength(1);
+    jest.useRealTimers();
+  });
+
+  it('creates a new immutable version on redeployment with a new hash', async () => {
+    setupSuccessfulDeploy();
+    jest.useFakeTimers();
+
+    const first = service.deployContract({
+      ...baseOptions,
+      idempotencyKey: 'deploy-v1',
+      wasmHash: 'aaaa1111',
+    });
+    await jest.runAllTimersAsync();
+    const firstResult = await first;
+
+    const second = service.deployContract({
+      ...baseOptions,
+      idempotencyKey: 'deploy-v2',
+      wasmHash: 'bbbb2222',
+    });
+    await jest.runAllTimersAsync();
+    const secondResult = await second;
+
+    const versions = service.getDeploymentVersions(
+      'testnet',
+      firstResult.contractId!,
+    );
+    expect(versions).toHaveLength(2);
+    expect(versions[0].wasmHash).toBe('aaaa1111');
+    expect(versions[1].wasmHash).toBe('bbbb2222');
+    expect(secondResult.wasmHash).toBe('bbbb2222');
     jest.useRealTimers();
   });
 });

@@ -12,7 +12,10 @@ import { SorobanException } from '../../common/exceptions';
 
 export interface DeploymentRecord {
   idempotencyKey: string;
+  network: string;
+  wasmHash: string;
   contractId?: string;
+  observedLedger?: number;
   status: 'pending' | 'success' | 'failed';
   attempts: number;
   lastError?: string;
@@ -23,6 +26,7 @@ export interface DeployContractOptions {
   wasmHash: string;
   sourceSecret: string;
   idempotencyKey: string;
+  network?: string;
   maxRetries?: number;
 }
 
@@ -34,6 +38,8 @@ export class ContractDeploymentService {
   private readonly server: SorobanRpc.Server;
   /** In-memory idempotency store — replace with DB/Redis in production. */
   private readonly deployments = new Map<string, DeploymentRecord>();
+  /** Immutable deployment version history keyed by network + contract ID. */
+  private readonly deploymentVersions = new Map<string, DeploymentRecord[]>();
 
   constructor(private readonly stellarConfig: StellarConfigService) {
     this.server = new SorobanRpc.Server(this.stellarConfig.sorobanRpcUrl);
@@ -52,6 +58,8 @@ export class ContractDeploymentService {
 
     const record: DeploymentRecord = existing ?? {
       idempotencyKey,
+      network: options.network ?? this.stellarConfig.network,
+      wasmHash: options.wasmHash,
       status: 'pending',
       attempts: 0,
     };
@@ -62,6 +70,21 @@ export class ContractDeploymentService {
 
   getDeploymentStatus(idempotencyKey: string): DeploymentRecord | undefined {
     return this.deployments.get(idempotencyKey);
+  }
+
+  getDeploymentVersions(
+    network: string,
+    contractId: string,
+  ): DeploymentRecord[] {
+    return [...(this.deploymentVersions.get(`${network}:${contractId}`) ?? [])];
+  }
+
+  private recordVersion(record: DeploymentRecord): void {
+    if (!record.contractId) return;
+    const key = `${record.network}:${record.contractId}`;
+    const versions = this.deploymentVersions.get(key) ?? [];
+    versions.push({ ...record });
+    this.deploymentVersions.set(key, versions);
   }
 
   private async attemptDeploy(
@@ -78,10 +101,15 @@ export class ContractDeploymentService {
       );
 
       try {
-        const contractId = await this.sendDeployTransaction(wasmHash, sourceSecret);
+        const { contractId, ledger } = await this.sendDeployTransaction(
+          wasmHash,
+          sourceSecret,
+        );
         record.status = 'success';
         record.contractId = contractId;
+        record.observedLedger = ledger;
         record.deployedAt = new Date();
+        this.recordVersion(record);
         this.logger.log(`Contract deployed successfully: ${contractId}`);
         return record;
       } catch (error) {
@@ -113,7 +141,7 @@ export class ContractDeploymentService {
   private async sendDeployTransaction(
     wasmHash: string,
     sourceSecret: string,
-  ): Promise<string> {
+  ): Promise<{ contractId: string; ledger?: number }> {
     const keypair = Keypair.fromSecret(sourceSecret);
     const account = await this.server.getAccount(keypair.publicKey());
 
@@ -147,7 +175,17 @@ export class ContractDeploymentService {
       throw new SorobanException(`Transaction did not succeed: ${confirmed.status}`);
     }
 
-    return this.extractContractId(confirmed);
+    return {
+      contractId: this.extractContractId(confirmed),
+      ledger: this.extractLedger(confirmed),
+    };
+  }
+
+  private extractLedger(
+    tx: SorobanRpc.Api.GetTransactionResponse,
+  ): number | undefined {
+    const ledger = (tx as any).ledger;
+    return typeof ledger === 'number' ? ledger : undefined;
   }
 
   private async waitForConfirmation(
