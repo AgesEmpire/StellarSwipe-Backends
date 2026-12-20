@@ -57,6 +57,15 @@ export class StellarConfigService {
     return 'reject';
   }
 
+  /**
+   * #1611 — Fee stats older than this (by source ledger close time) are
+   * reported as `stale` by the fee estimator.
+   */
+  get feeStatsMaxAgeSeconds(): number {
+    const raw = Number(this.configService.get<string | number>('STELLAR_FEE_STATS_MAX_AGE_SECONDS'));
+    return Number.isFinite(raw) && raw > 0 ? raw : 60;
+  }
+
   isTestnet(): boolean {
     return this.network === 'testnet';
   }

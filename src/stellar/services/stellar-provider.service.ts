@@ -64,6 +64,29 @@ export class StellarProviderService {
     });
   }
 
+  /**
+   * #1611 — Fetch Horizon fee stats together with the close time of the
+   * ledger they describe, so callers can tell how fresh the data is.
+   * Uses the read circuit.
+   */
+  async fetchFeeStats(): Promise<{
+    feeStats: StellarSdk.Horizon.HorizonApi.FeeStatsResponse;
+    ledgerClosedAt: string | null;
+  }> {
+    return this.executeWithFailover('horizon-read', async (server) => {
+      const feeStats = await server.feeStats();
+      const sequence = Number(feeStats.last_ledger);
+      let ledgerClosedAt: string | null = null;
+      if (Number.isInteger(sequence) && sequence > 0) {
+        const ledger = (await server.ledgers().ledger(sequence).call()) as unknown as {
+          closed_at?: string;
+        };
+        ledgerClosedAt = ledger?.closed_at ?? null;
+      }
+      return { feeStats, ledgerClosedAt };
+    });
+  }
+
   /** Submit a signed transaction envelope — uses the write circuit. */
   async submitTransaction(
     transaction: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction,
