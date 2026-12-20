@@ -8,6 +8,120 @@ import {
   Gauge,
   collectDefaultMetrics,
 } from 'prom-client';
+import {
+  normalizeLabel,
+  normalizeStatusClass,
+  OTHER_LABEL_VALUE,
+} from './label-guard';
+
+/** Approved HTTP methods for the `method` label. */
+export const ALLOWED_HTTP_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+] as const;
+
+/** Approved HTTP status codes; anything else collapses to a class bucket. */
+export const ALLOWED_HTTP_STATUS_CODES = [200, 201, 202, 204, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504] as const;
+
+/** Approved cache layers. */
+export const ALLOWED_CACHE_LAYERS = ['l1', 'l2', 'redis'] as const;
+
+/** Approved cache operations. */
+export const ALLOWED_CACHE_OPERATIONS = ['get', 'set', 'del', 'single-flight'] as const;
+
+/** Approved cache key families (derived from CachePrefix, never raw keys). */
+export const ALLOWED_CACHE_KEY_TYPES = [
+  'session',
+  'signal',
+  'portfolio',
+  'sdex',
+  'analytics',
+  'user',
+  'market',
+] as const;
+
+/** Approved webhook providers. */
+export const ALLOWED_WEBHOOK_PROVIDERS = [
+  'mpesa',
+  'paystack',
+  'automation-action',
+  'automation-trigger',
+  'persona',
+  'onfido',
+  'zapier',
+  'make',
+] as const;
+
+/** Approved webhook verification outcomes. */
+export const ALLOWED_WEBHOOK_RESULTS = [
+  'accepted',
+  'signature_valid',
+  'missing_signature',
+  'invalid_signature',
+  'misconfigured',
+  'malformed_payload',
+  'stale_timestamp',
+  'replayed',
+  'replay_check_unavailable',
+] as const;
+
+/** Approved trade sides / statuses. */
+export const ALLOWED_TRADE_SIDES = ['buy', 'sell'] as const;
+export const ALLOWED_TRADE_STATUSES = ['completed', 'failed', 'pending'] as const;
+
+/** Approved signal types. */
+export const ALLOWED_SIGNAL_TYPES = ['buy', 'sell', 'hold', 'alert'] as const;
+
+/** Approved DB operations and entities. */
+export const ALLOWED_DB_OPERATIONS = ['select', 'insert', 'update', 'delete'] as const;
+export const ALLOWED_DB_ENTITIES = [
+  'user',
+  'signal',
+  'trade',
+  'portfolio',
+  'session',
+  'competition',
+  'audit',
+] as const;
+
+/** Approved health-check services. */
+export const ALLOWED_HEALTH_SERVICES = ['database', 'cache', 'redis', 'queue', 'stellar'] as const;
+
+/** Approved dependency names and types. */
+export const ALLOWED_DEPENDENCIES = [
+  'database',
+  'cache',
+  'redis',
+  'stellar_horizon',
+  'stellar_soroban',
+  'external_http',
+  'queue',
+  'storage',
+] as const;
+
+/** Approved exception error types (JS built-ins + HTTP buckets). */
+export const ALLOWED_ERROR_TYPES = [
+  'Error',
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'ReferenceError',
+  'HttpException',
+  'BadRequestException',
+  'UnauthorizedException',
+  'ForbiddenException',
+  'NotFoundException',
+  'ConflictException',
+  'TimeoutError',
+] as const;
+
+/** Approved notification channels. */
+export const ALLOWED_NOTIFICATION_CHANNELS = ['slack', 'email', 'pagerduty', 'webhook', 'sentry'] as const;
 
 @Injectable()
 export class PrometheusService implements OnModuleInit {
@@ -51,6 +165,11 @@ export class PrometheusService implements OnModuleInit {
 
   // Health check status gauges (1 = up, 0 = down)
   readonly serviceHealthStatus: Gauge;
+
+  // Label cardinality guard (Issue #1430): counts label values that were
+  // rejected/normalized onto an allowlist bucket, without recording the raw
+  // value anywhere.
+  readonly metricLabelNormalizationsTotal: Counter;
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {
     this.registry = new Registry();
@@ -224,6 +343,38 @@ export class PrometheusService implements OnModuleInit {
       labelNames: ['service'],
       registers: [this.registry],
     });
+
+    this.metricLabelNormalizationsTotal = new Counter({
+      name: 'metric_label_normalizations_total',
+      help: 'Metric label values rejected or normalized onto an allowlist bucket',
+      labelNames: ['metric', 'label'],
+      registers: [this.registry],
+    });
+  }
+
+  /**
+   * Record that a label value was rejected/normalized. Only the metric name
+   * and label name are recorded — never the raw value.
+   */
+  recordLabelNormalization(metric: string, label: string): void {
+    this.metricLabelNormalizationsTotal.inc({ metric, label });
+  }
+
+  /**
+   * Normalize a label value against an allowlist, recording a normalization
+   * event when the raw value was not approved.
+   */
+  guardLabel(
+    metric: string,
+    label: string,
+    raw: unknown,
+    allowed: readonly string[],
+  ): string {
+    const { value, normalized } = normalizeLabel(raw, allowed);
+    if (normalized) {
+      this.recordLabelNormalization(metric, label);
+    }
+    return value;
   }
 
   onModuleInit(): void {
