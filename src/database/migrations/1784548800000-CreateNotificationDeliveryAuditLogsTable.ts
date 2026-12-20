@@ -1,9 +1,9 @@
 import { MigrationInterface, QueryRunner, Table, TableIndex } from 'typeorm';
 
-export class CreateNotificationDeliveryAuditLogsTable20260720120000
+export class CreateNotificationDeliveryAuditLogsTable1784548800000
   implements MigrationInterface
 {
-  name = 'CreateNotificationDeliveryAuditLogsTable20260720120000';
+  name = 'CreateNotificationDeliveryAuditLogsTable1784548800000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

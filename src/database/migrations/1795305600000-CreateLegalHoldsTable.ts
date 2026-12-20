@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /** Creates the tenant-scoped legal_holds table that retention jobs consult before deleting. */
-export class CreateLegalHoldsTable20261122000000 implements MigrationInterface {
+export class CreateLegalHoldsTable1795305600000 implements MigrationInterface {
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS "legal_holds" (

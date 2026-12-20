@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddWebhookDeliverySchemaVersion20261122100000 implements MigrationInterface {
-  name = 'AddWebhookDeliverySchemaVersion20261122100000';
+export class AddWebhookDeliverySchemaVersion1795341600000 implements MigrationInterface {
+  name = 'AddWebhookDeliverySchemaVersion1795341600000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     if (!(await queryRunner.hasTable('webhook_deliveries'))) return;

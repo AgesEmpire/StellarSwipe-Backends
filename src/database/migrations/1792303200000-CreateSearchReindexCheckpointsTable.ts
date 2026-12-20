@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * tracking for full search reindex jobs, so an interrupted job can resume
  * from its last processed offset instead of restarting from zero.
  */
-export class CreateSearchReindexCheckpointsTable20261018060000 implements MigrationInterface {
-  name = 'CreateSearchReindexCheckpointsTable20261018060000';
+export class CreateSearchReindexCheckpointsTable1792303200000 implements MigrationInterface {
+  name = 'CreateSearchReindexCheckpointsTable1792303200000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

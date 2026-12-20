@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * the on-chain sync cursor and the per-account stream cursors used to
  * backfill missed events after a Horizon stream reconnect.
  */
-export class CreateIngestionCheckpointsTable20260929000000 implements MigrationInterface {
-  name = 'CreateIngestionCheckpointsTable20260929000000';
+export class CreateIngestionCheckpointsTable1790640000000 implements MigrationInterface {
+  name = 'CreateIngestionCheckpointsTable1790640000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

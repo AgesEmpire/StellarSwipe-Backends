@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * The unique (provider, window type, window start) index makes generation
  * idempotent; CHECK constraints keep window and as-of boundaries valid.
  */
-export class CreateProviderPerformanceWindowSnapshots20261218120000 implements MigrationInterface {
-  name = 'CreateProviderPerformanceWindowSnapshots20261218120000';
+export class CreateProviderPerformanceWindowSnapshots1797595200000 implements MigrationInterface {
+  name = 'CreateProviderPerformanceWindowSnapshots1797595200000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

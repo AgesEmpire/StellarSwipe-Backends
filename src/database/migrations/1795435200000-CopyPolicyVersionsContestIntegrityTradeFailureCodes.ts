@@ -5,10 +5,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - #1524: contest trade-event ledger, result corrections, finalization fields
  * - #1527: stable failure code on trades
  */
-export class CopyPolicyVersionsContestIntegrityTradeFailureCodes20261123120000
+export class CopyPolicyVersionsContestIntegrityTradeFailureCodes1795435200000
   implements MigrationInterface
 {
-  name = 'CopyPolicyVersionsContestIntegrityTradeFailureCodes20261123120000';
+  name = 'CopyPolicyVersionsContestIntegrityTradeFailureCodes1795435200000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // #1520

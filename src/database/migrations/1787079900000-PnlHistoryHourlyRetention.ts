@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner, TableColumn, TableIndex } from 'typeorm';
 
 /** Preserve the hour in chart history and support the 90-day cleanup query. */
-export class PnlHistoryHourlyRetention20260818190500 implements MigrationInterface {
+export class PnlHistoryHourlyRetention1787079900000 implements MigrationInterface {
   async up(queryRunner: QueryRunner): Promise<void> {
     const table = await queryRunner.getTable('pnl_history');
     if (!table) return;

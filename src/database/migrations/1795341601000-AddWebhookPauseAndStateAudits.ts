@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddWebhookPauseAndStateAudits20261122100000 implements MigrationInterface {
-  name = 'AddWebhookPauseAndStateAudits20261122100000';
+export class AddWebhookPauseAndStateAudits1795341601000 implements MigrationInterface {
+  name = 'AddWebhookPauseAndStateAudits1795341601000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     if (await queryRunner.hasTable('webhooks')) {

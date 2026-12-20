@@ -4,8 +4,8 @@ import { MigrationInterface, QueryRunner, TableColumn } from 'typeorm';
  * Records why a delivery attempt failed and whether it is retryable, so the
  * audit log doubles as the attempt history used to gate manual retries.
  */
-export class AddFailureDetailsToNotificationDeliveryAuditLogs20261122120000 implements MigrationInterface {
-  name = 'AddFailureDetailsToNotificationDeliveryAuditLogs20261122120000';
+export class AddFailureDetailsToNotificationDeliveryAuditLogs1795348800000 implements MigrationInterface {
+  name = 'AddFailureDetailsToNotificationDeliveryAuditLogs1795348800000';
 
   private readonly table = 'notification_delivery_audit_logs';
 

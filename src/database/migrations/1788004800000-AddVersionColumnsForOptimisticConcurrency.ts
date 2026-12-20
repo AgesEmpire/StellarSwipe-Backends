@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddVersionColumnsForOptimisticConcurrency20260829120000
+export class AddVersionColumnsForOptimisticConcurrency1788004800000
   implements MigrationInterface
 {
   public async up(queryRunner: QueryRunner): Promise<void> {

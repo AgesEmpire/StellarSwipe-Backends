@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateWebhookReplayAuditsTable20260928110000 implements MigrationInterface {
-  name = 'CreateWebhookReplayAuditsTable20260928110000';
+export class CreateWebhookReplayAuditsTable1790593200000 implements MigrationInterface {
+  name = 'CreateWebhookReplayAuditsTable1790593200000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
