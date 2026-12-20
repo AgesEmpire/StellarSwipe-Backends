@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   Inject,
   Optional,
   UnauthorizedException,
@@ -13,6 +14,7 @@ import { Cache } from 'cache-manager';
 import { Keypair } from '@stellar/stellar-sdk';
 import { VerifySignatureDto } from './dto/verify-signature.dto';
 import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { UsersService } from '../users/users.service';
@@ -23,7 +25,9 @@ import { SessionFingerprintService } from './session/session-fingerprint.service
 import { EmailService } from '../email/email.service';
 import { PasswordHasherService } from './password/password-hasher.service';
 import { User } from '../users/entities/user.entity';
+import { UserProfileDto } from '../users/dto/user-profile.dto';
 import { Request } from 'express';
+import { randomBytes } from 'crypto';
 import {
   IssuedWalletChallenge,
   WalletChallengeRejectedError,
@@ -42,6 +46,7 @@ export class AuthService {
   private static readonly FAILED_ATTEMPTS_WINDOW_MS = 15 * 60 * 1000;
   private static readonly LOCKOUT_DURATION_MS = 30 * 60 * 1000;
 
+  private readonly logger = new Logger(AuthService.name);
   private readonly passwordHasher: PasswordHasherService;
 
   constructor(
@@ -128,6 +133,7 @@ export class AuthService {
     const tokens = await this.sessionManager.issueTokens(user.id, publicKey, {
       ip: req?.ip,
       userAgent: req?.headers?.['user-agent'],
+      email: user.email,
     });
 
     if (req) await this.authAuditService.logLogin(user.id, req);
@@ -141,6 +147,106 @@ export class AuthService {
     });
 
     return tokens;
+  }
+
+  /**
+   * Creates an email/password account. A duplicate email is rejected with a
+   * 409 by the users service; the password is only ever stored hashed.
+   */
+  async register(dto: RegisterDto): Promise<UserProfileDto> {
+    const user = await this.usersService.createUser({
+      email: dto.email,
+      displayName: dto.name,
+      username: dto.username ?? `user_${randomBytes(8).toString('hex')}`,
+      passwordHash: await this.passwordHasher.hash(dto.password),
+    });
+
+    try {
+      await this.emailService.sendEmail({
+        to: dto.email,
+        subject: 'Welcome to StellarSwipe',
+        template: 'welcome',
+        variables: {
+          name: dto.name,
+          link: 'https://stellarswipe.com/dashboard',
+        },
+      });
+    } catch (error) {
+      // A mail failure must not fail an account that already exists.
+      this.logger.warn(
+        `Failed to send welcome email: ${(error as Error).message}`,
+      );
+    }
+
+    return UserProfileDto.from(user);
+  }
+
+  /** Exchanges an email/password pair for a signed JWT and refresh token. */
+  async login(
+    dto: LoginDto,
+    req?: Request,
+  ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
+    let user: User;
+    try {
+      user = await this.validatePassword(dto.email, dto.password);
+    } catch (error) {
+      if (req && error instanceof UnauthorizedException) {
+        await this.authAuditService.logLoginFailed(req, 'Invalid credentials');
+      }
+      throw error;
+    }
+
+    const tokens = await this.sessionManager.issueTokens(
+      user.id,
+      user.walletAddress || user.id,
+      {
+        ip: req?.ip,
+        userAgent: req?.headers?.['user-agent'],
+        method: 'password',
+        email: user.email,
+      },
+    );
+
+    if (req) await this.authAuditService.logLogin(user.id, req);
+
+    await this.sessionFingerprintService.checkAndRecord(user.id, {
+      ipAddress: req?.ip,
+      userAgent: req?.headers?.['user-agent'] as string | undefined,
+      acceptLanguage: req?.headers?.['accept-language'] as string | undefined,
+    });
+
+    return tokens;
+  }
+
+  /**
+   * Verifies an email/password pair. On success, a hash produced with a lower
+   * cost than the configured PASSWORD_HASH_ROUNDS is transparently upgraded;
+   * the upgrade is compare-and-set so it never clobbers a concurrent reset.
+   * Unknown emails and wrong passwords raise the same error.
+   */
+  async validatePassword(email: string, password: string): Promise<User> {
+    const user = await this.usersService.findByEmailWithPassword(email);
+    if (!user || user.isActive === false) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const { valid } = await this.passwordHasher.verifyAndUpgrade(
+      password,
+      user.password,
+      (previousHash, upgradedHash) =>
+        this.usersService.updatePasswordIfUnchanged(
+          user.id,
+          previousHash,
+          upgradedHash,
+        ),
+    );
+
+    if (!valid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    delete user.password;
+    return user;
   }
 
   /**

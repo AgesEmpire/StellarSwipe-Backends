@@ -171,6 +171,9 @@ export class PrometheusService implements OnModuleInit {
   // value anywhere.
   readonly metricLabelNormalizationsTotal: Counter;
 
+  // Node.js event-loop lag (#1432) — no labels to keep cardinality bounded
+  readonly eventLoopLagSeconds: Histogram;
+
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {
     this.registry = new Registry();
     this.registry.setDefaultLabels({ app: 'stellarswipe' });
@@ -341,6 +344,13 @@ export class PrometheusService implements OnModuleInit {
       name: 'service_health_status',
       help: 'Health status of a service dependency (1 = up, 0 = down)',
       labelNames: ['service'],
+      registers: [this.registry],
+    });
+
+    this.eventLoopLagSeconds = new Histogram({
+      name: 'nodejs_event_loop_lag_seconds',
+      help: 'Node.js event-loop delay in seconds (sampled percentiles)',
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
       registers: [this.registry],
     });
 

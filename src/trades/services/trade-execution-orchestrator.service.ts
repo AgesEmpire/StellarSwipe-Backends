@@ -18,9 +18,11 @@ import { Repository } from 'typeorm';
 import { Trade, TradeStatus } from '../entities/trade.entity';
 import { TradeSagaService } from '../saga/trade-saga.service';
 import {
+  EligibilityDisplayContext,
   EligibilityEvidenceBuilder,
   EligibilityReasonCode,
   reasonCodesForValidationErrors,
+  toEligibilityDisplayContext,
 } from '../execution-eligibility/signal-execution-eligibility';
 import { SignalExecutionEligibilityRecorder } from '../execution-eligibility/signal-execution-eligibility.recorder';
 
@@ -44,6 +46,8 @@ export interface OrchestratorResult {
   orderType: OrderType;
   result?: TradeResultDto;
   error?: string;
+  /** Stable, client-safe reason when the signal is ineligible (#1514). */
+  eligibility?: EligibilityDisplayContext;
   stages: StageLog[];
 }
 

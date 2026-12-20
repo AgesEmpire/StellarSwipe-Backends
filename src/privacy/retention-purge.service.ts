@@ -89,6 +89,7 @@ export class RetentionPurgeService {
     for (const user of eligible) {
       // Anonymize PII fields but keep row for aggregates
       user.email = null;
+      user.emailHash = null;
       user.displayName = null;
       user.bio = null;
       user.avatarUrl = null;

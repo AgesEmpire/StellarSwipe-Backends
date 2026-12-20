@@ -21,6 +21,7 @@ import {
   ProviderLeaderboardEntry,
   UserLeaderboardEntry,
 } from './leaderboard.types';
+import { ScoreAdjustment } from './entities/score-adjustment.entity';
 
 interface RawProviderLeaderboardRow {
   providerId: string;
@@ -51,8 +52,65 @@ export class LeaderboardRepository {
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
 
+    @InjectRepository(ScoreAdjustment)
+    private readonly scoreAdjustmentRepo: Repository<ScoreAdjustment>,
+
     private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * Apply a manual score adjustment and persist its immutable audit record
+   * atomically. Any failure rolls back both writes.
+   */
+  async applyScoreAdjustment(input: {
+    providerId: string;
+    period: LeaderboardPeriod;
+    delta: number;
+    reason: string;
+    adminId: string;
+  }): Promise<ScoreAdjustment> {
+    return this.dataSource.transaction(async (manager) => {
+      const adjustmentRepo = manager.getRepository(ScoreAdjustment);
+
+      const previous = await adjustmentRepo
+        .createQueryBuilder('a')
+        .select('COALESCE(SUM(a.delta), 0)', 'total')
+        .where('a.providerId = :providerId', { providerId: input.providerId })
+        .andWhere('a.period = :period', { period: input.period })
+        .getRawOne<{ total: string }>();
+
+      const previousScore = Math.round((parseFloat(previous?.total ?? '0') || 0) * 100) / 100;
+      const newScore = Math.round((previousScore + input.delta) * 100) / 100;
+
+      const adjustment = adjustmentRepo.create({
+        providerId: input.providerId,
+        period: input.period,
+        delta: input.delta,
+        previousScore,
+        newScore,
+        reason: input.reason,
+        adminId: input.adminId,
+      });
+
+      return adjustmentRepo.save(adjustment);
+    });
+  }
+
+  async findScoreAdjustments(filters: {
+    providerId?: string;
+    period?: LeaderboardPeriod;
+    adminId?: string;
+  }): Promise<ScoreAdjustment[]> {
+    const where: Record<string, unknown> = {};
+    if (filters.providerId) where.providerId = filters.providerId;
+    if (filters.period) where.period = filters.period;
+    if (filters.adminId) where.adminId = filters.adminId;
+
+    return this.scoreAdjustmentRepo.find({
+      where,
+      order: { createdAt: 'DESC' },
+    });
+  }
 
   async aggregateProviderLeaderboard(
     period: LeaderboardPeriod,

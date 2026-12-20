@@ -21,6 +21,7 @@ export const DEFAULT_COPY_SETTINGS: Readonly<ResolvedCopySettings> = Object.free
   stopLossPct: null,
   takeProfitPct: null,
   copySells: true,
+  minExecutionValue: null,
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_COPY_SETTINGS) as Array<keyof ResolvedCopySettings>;
@@ -71,6 +72,12 @@ export class CopyPolicyVersionService {
       if (v !== null && !(v > 0 && v <= 100)) errors.push(`${k} must be null or in (0, 100]`);
     }
     if (typeof resolved.copySells !== 'boolean') errors.push('copySells must be boolean');
+    if (
+      resolved.minExecutionValue !== null &&
+      !(resolved.minExecutionValue > 0)
+    ) {
+      errors.push('minExecutionValue must be null or positive');
+    }
     if (errors.length) {
       throw new BadRequestException({ message: 'Invalid copy settings', errors });
     }

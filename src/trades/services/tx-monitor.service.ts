@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Trade, TradeStatus } from '../entities/trade.entity';
+import {
+    applyTradeTransition,
+    canTransitionTrade,
+} from '../entities/trade-state-machine';
 import { StellarConfigService } from '../../config/stellar.service';
 import { WebsocketGateway } from '../../websocket/websocket.gateway';
 import { SocketEvent } from '../../websocket/dto/socket-event.dto';
@@ -58,9 +62,9 @@ export class TxMonitorService {
         trade.ledger = tx.ledger_attr;
         trade.feeAmount = (parseFloat(String(tx.fee_charged)) / 10000000).toFixed(8); // Fee in XLM
 
-        // Status transition: PENDING -> CONFIRMED
-        if (trade.status === TradeStatus.PENDING || trade.status === TradeStatus.EXECUTING) {
-            trade.status = TradeStatus.CONFIRMED;
+        // Status transition: PENDING/EXECUTING -> CONFIRMED
+        if (canTransitionTrade(trade.status, TradeStatus.CONFIRMED)) {
+            applyTradeTransition(trade, TradeStatus.CONFIRMED);
         }
 
         // Check if it's fully settled (e.g. for SDEX, if offers were claimed)
