@@ -10,6 +10,7 @@ import {
   LogActivityDto,
 } from './dto/activity-feed.dto';
 import { ActivityGateway } from './activity.gateway';
+import { validateActivityPayload } from './activity-event.registry';
 
 // Rate-limiting: max activities per user per type per window
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
