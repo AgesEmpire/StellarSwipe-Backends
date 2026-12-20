@@ -22,6 +22,10 @@ import { SnapshotWindowType } from './snapshot-window';
   'CHK_provider_perf_window_as_of',
   '"as_of" >= "window_start" AND "as_of" <= "window_end"',
 )
+@Check(
+  'CHK_provider_perf_source_window',
+  '"source_window_end" > "source_window_start"',
+)
 export class ProviderPerformanceWindowSnapshot {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -50,6 +54,29 @@ export class ProviderPerformanceWindowSnapshot {
   /** True once asOf has reached windowEnd; the row is then final. */
   @Column({ name: 'is_complete', type: 'boolean', default: false })
   isComplete!: boolean;
+
+  /**
+   * Version of the aggregation logic that produced these metrics (#1595).
+   * Bump METRIC_VERSION whenever the calculation changes so historical rows
+   * stay interpretable.
+   */
+  @Column({ name: 'metric_version', type: 'varchar', length: 32, default: '1' })
+  metricVersion!: string;
+
+  /**
+   * Source window the metrics were aggregated over: [source_window_start,
+   * source_window_end). Stored explicitly so a snapshot can be reproduced
+   * from its inputs alone (#1595).
+   */
+  @Column({ name: 'source_window_start', type: 'timestamptz' })
+  sourceWindowStart!: Date;
+
+  @Column({ name: 'source_window_end', type: 'timestamptz' })
+  sourceWindowEnd!: Date;
+
+  /** When the calculation was performed (#1595). */
+  @Column({ name: 'calculated_at', type: 'timestamptz' })
+  calculatedAt!: Date;
 
   @Column({ name: 'signals_published', type: 'int', default: 0 })
   signalsPublished!: number;
