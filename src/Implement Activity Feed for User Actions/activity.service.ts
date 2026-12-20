@@ -7,6 +7,7 @@ import {
   ActivityFeedPreference,
   ActivityType,
   DEFAULT_ACTIVITY_FEED_CATEGORIES,
+  buildActorDisplaySnapshot,
 } from './entities/activity.entity';
 import {
   ActivityFeedQueryDto,
@@ -114,6 +115,7 @@ export class ActivityService {
       userId: dto.userId,
       type: dto.type,
       metadata: dto.metadata ?? {},
+      actorSnapshot: buildActorDisplaySnapshot(dto.actor),
     });
 
     const saved = await this.activityRepo.save(activity);
@@ -167,6 +169,7 @@ export class ActivityService {
       userId: activity.userId,
       type: activity.type,
       metadata: activity.metadata,
+      actorSnapshot: activity.actorSnapshot ?? null,
       createdAt: activity.createdAt,
       description: ActivityService.buildDescription(activity.type, activity.metadata),
     };

@@ -1,7 +1,10 @@
 import { IsEnum, IsOptional, IsInt, Min, Max } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ActivityType } from '../entities/activity.entity';
+import {
+  ActivityType,
+  ActorDisplaySnapshot,
+} from '../entities/activity.entity';
 
 export class ActivityFeedQueryDto {
   @ApiPropertyOptional({
@@ -36,6 +39,7 @@ export class ActivityResponseDto {
   userId: string;
   type: ActivityType;
   metadata: Record<string, any>;
+  actorSnapshot: ActorDisplaySnapshot | null;
   createdAt: Date;
   description: string;
 }
@@ -76,4 +80,9 @@ export class LogActivityDto {
   userId: string;
   type: ActivityType;
   metadata?: Record<string, any>;
+  /**
+   * Optional actor object; only allowlisted display fields are persisted
+   * as a snapshot (see buildActorDisplaySnapshot).
+   */
+  actor?: Record<string, unknown>;
 }
