@@ -3,6 +3,10 @@ import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { PrometheusService } from './metrics/prometheus.service';
 import { CircuitBreakerService } from '../http/circuit-breaker.service';
 import { HealthMetricsAuthGuard } from '../common/guards/health-metrics-auth.guard';
+import {
+  StellarRpcCircuitService,
+  StellarRpcCircuitSnapshot,
+} from '../stellar/rpc-circuit/stellar-rpc-circuit.service';
 
 @ApiTags('monitoring')
 @Controller('metrics')
@@ -34,6 +38,19 @@ export class MonitoringController {
   })
   getCircuitBreakers(): Record<string, unknown> {
     return this.circuitBreaker.getAllStats();
+  }
+
+  /**
+   * #1606 — Stellar RPC circuits (Horizon read/write, Soroban RPC): state,
+   * configured thresholds, retry-after while open, and rejection/transition
+   * counters. Prometheus series: stellar_rpc_circuit_rejections_total and
+   * stellar_rpc_circuit_transitions_total.
+   */
+  @Get('stellar-rpc-circuits')
+  @ApiOperation({ summary: 'Get Stellar RPC dependency circuit states and thresholds' })
+  @ApiResponse({ status: 200, description: 'One entry per Stellar RPC dependency' })
+  getStellarRpcCircuits(): StellarRpcCircuitSnapshot[] {
+    return new StellarRpcCircuitService(this.circuitBreaker).getSnapshot();
   }
 
   /**
