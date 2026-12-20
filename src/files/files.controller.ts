@@ -7,6 +7,7 @@ import {
   BadRequestException,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from './files.service';
 import { CreateFileMetadataDto } from './dto/create-file-metadata.dto';
@@ -31,6 +32,7 @@ function resolveMaxBodyBytes(): number {
   return Math.floor(parsed);
 }
 
+@ApiTags('files')
 @Controller('files')
 export class FilesController {
   private readonly maxBodyBytes = resolveMaxBodyBytes();

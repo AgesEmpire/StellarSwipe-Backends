@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Body, Param, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { TimezoneService } from './timezone.service';
 import { UserTimezone } from './decorators/timezone-aware.decorator';
 import { TimezoneConversionRequest } from './interfaces/timezone-conversion.interface';
 
+@ApiTags('time')
 @Controller('time')
 export class TimezoneController {
   constructor(private readonly timezoneService: TimezoneService) {}

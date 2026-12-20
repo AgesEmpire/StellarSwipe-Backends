@@ -56,8 +56,6 @@
       ✅ api-key-usage.dto.ts      - Usage DTOs
    ✅ decorators/
       ✅ require-scopes.decorator.ts - Scope decorator
-   ✅ migrations/
-      ✅ 1708720157000-CreateApiKeysTable.ts
    ✅ examples/
       ✅ example.controller.ts     - Usage examples
    ✅ README.md                    - Full documentation

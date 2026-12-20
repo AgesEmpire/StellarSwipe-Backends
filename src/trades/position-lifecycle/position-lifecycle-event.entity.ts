@@ -19,7 +19,7 @@ export enum PositionLifecycleSource {
  * Immutable timestamp of one position transition (#1534).
  *
  * Rows are append-only (DB trigger blocks UPDATE/DELETE, migration
- * 20261123180000) and are kept even after the position row itself is archived
+ * 1795456800000) and are kept even after the position row itself is archived
  * or removed. Quantity columns are informational snapshots: position quantity
  * semantics stay owned by the trade/position models.
  *

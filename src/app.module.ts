@@ -7,8 +7,6 @@ import {
   RequestMethod,
 } from '@nestjs/common';
 import { APP_INTERCEPTOR, APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { InjectDataSource, TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
@@ -27,7 +25,6 @@ import { jwtConfig } from './config/jwt.config';
 import { redisCacheConfig } from './config/redis.config';
 import configuration from './config/configuration';
 import { validateEnv } from './config/schemas/config.schema';
-import { configuration } from './config/configuration';
 import { nplus1DetectionConfig } from './config/nplus1.config';
 import { queueRetryConfig } from './queue/queue-retry.config';
 import { retryPolicyConfig } from './common/retry/retry-policy.config';
@@ -55,7 +52,6 @@ import { TenantContextGuard } from './common/request-context/tenant-context.guar
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { RequestIdInterceptor } from './common/interceptors/request-id.interceptor';
 import { QueryPerformanceInterceptor } from './common/interceptors/query-performance.interceptor';
-import { RateLimitGuard } from './common/guards/rate-limit.guard';
 
 import { AuthModule } from './auth/auth.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -131,6 +127,9 @@ import { WatchlistModule } from './watchlist/watchlist.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { TracingModule } from './tracing/tracing.module';
 import { SearchModule } from './search/search.module';
+import { SwipesModule } from './swipes/swipes.module';
+import { MatchesModule } from './matches/matches.module';
+import { ChatModule } from './chat/chat.module';
 
 const REQUIRED_TIMESTAMP_PRECISION = 3;
 const DATABASE_TIME_ZONE_PATTERN = /^[A-Za-z0-9_+/:.-]+$/;
@@ -231,14 +230,23 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
 
 @Module({
   imports: [
-    ThrottlerModule.forRoot({
-      throttlers: [
-        // Anonymous traffic: strict default bucket keyed by IP.
-        { name: 'anonymous', ttl: 60_000, limit: 60 },
-        // Authenticated users: higher ceiling keyed by user id.
-        { name: 'authenticated', ttl: 60_000, limit: 300 },
-        // Suspicious IP ranges: aggressive bucket keyed by IP.
-        { name: 'suspicious', ttl: 60_000, limit: 10 },
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [
+        appConfig,
+        sentryConfig,
+        databaseConfig,
+        redisConfig,
+        connectionPoolConfig,
+        connectionPoolReplicaConfig,
+        stellarConfig,
+        xaiConfig,
+        jwtConfig,
+        redisCacheConfig,
+        configuration,
+        nplus1DetectionConfig,
+        queueRetryConfig,
+        retryPolicyConfig,
       ],
       envFilePath: [`.env.${process.env.NODE_ENV || 'development'}`, '.env'],
       cache: true,
@@ -337,19 +345,6 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
 
     EventEmitterModule.forRoot(),
 
-    ThrottlerModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        throttlers: [
-          {
-            ttl: configService.get<number>('EXTERNAL_RATE_LIMIT_TTL') ?? 60000,
-            limit: configService.get<number>('EXTERNAL_RATE_LIMIT_MAX') ?? 30,
-          },
-        ],
-      }),
-    }),
-
     RequestContextModule,
     CorrelationModule,
     ShutdownModule,
@@ -432,6 +427,9 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     TracingModule,
     TenancyModule,
     SearchModule,
+    SwipesModule,
+    MatchesModule,
+    ChatModule,
   ],
   controllers: [],
   providers: [
@@ -446,14 +444,6 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     },
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: RateLimitGuard,
-    },
-    {
-      provide: APP_GUARD,
       useClass: TenantContextGuard,
     },
   ],
@@ -463,73 +453,5 @@ export class AppModule implements NestModule {
     consumer
       .apply(RequestIdMiddleware, RequestContextMiddleware)
       .forRoutes({ path: '*', method: RequestMethod.ALL });
-  }
-
-  /**
-   * Builds the OpenAPI document configuration, documenting the supported
-   * authentication flows, API key usage, and permission scopes so that
-   * generated clients and developers can understand the service contract.
-   */
-  static buildOpenApiConfig() {
-    return new DocumentBuilder()
-      .setTitle('API')
-      .setDescription(
-        'Service contract describing authentication flows, API key usage, and permission scopes.',
-      )
-      .setVersion('1.0')
-      // Bearer token authentication (OAuth2 / JWT authorization code flow).
-      .addBearerAuth(
-        {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
-          description:
-            'JWT access token obtained through the authorization code flow. Send as `Authorization: Bearer <token>`.',
-        },
-        'bearer',
-      )
-      // OAuth2 authorization code flow with permission scopes.
-      .addOAuth2(
-        {
-          type: 'oauth2',
-          flows: {
-            authorizationCode: {
-              authorizationUrl: '/oauth/authorize',
-              tokenUrl: '/oauth/token',
-              scopes: {
-                'read:resources': 'Read access to resources',
-                'write:resources': 'Create and update resources',
-                'admin:resources': 'Administrative access to resources',
-              },
-            },
-          },
-          description:
-            'OAuth2 authorization code flow. Request the permission scopes required by each endpoint.',
-        },
-        'oauth2',
-      )
-      // API key authentication for server-to-server integrations.
-      .addApiKey(
-        {
-          type: 'apiKey',
-          in: 'header',
-          name: 'X-API-Key',
-          description:
-            'API key issued to trusted integrations. Send as the `X-API-Key` header.',
-        },
-        'apiKey',
-      )
-      .addSecurityRequirements('bearer')
-      .build();
-  }
-
-  /**
-   * Registers the OpenAPI document with the given application instance so the
-   * security schemes are observable through the generated schema.
-   */
-  static setupOpenApi(app: Parameters<typeof SwaggerModule.createDocument>[0]) {
-    const document = SwaggerModule.createDocument(app, AppModule.buildOpenApiConfig());
-    SwaggerModule.setup('api', app, document);
-    return document;
   }
 }

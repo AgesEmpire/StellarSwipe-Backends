@@ -1,4 +1,4 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { StellarConfigService } from '../../config/stellar.service';
 import { CircuitBreakerService } from '../../http/circuit-breaker.service';
@@ -6,10 +6,8 @@ import {
   HorizonEndpointHealth,
   HorizonEndpointSelectorService,
 } from './horizon-endpoint-selector.service';
-
-/** Named circuits — one per logical operation category. */
-const CIRCUIT_READ = 'stellar-horizon-read';
-const CIRCUIT_WRITE = 'stellar-horizon-write';
+import { StellarRpcCircuitService } from '../rpc-circuit/stellar-rpc-circuit.service';
+import { StellarRpcDependency } from '../rpc-circuit/stellar-rpc-circuit.policy';
 
 /**
  * StellarProviderService
@@ -21,10 +19,12 @@ const CIRCUIT_WRITE = 'stellar-horizon-write';
  *   NOT silently swallow errors — callers receive the exception and can
  *   persist the hash for later reconciliation.
  *
- * Circuit thresholds (defaults from CircuitBreakerService):
- *   - Opens after 5 consecutive failures
- *   - Probes recovery after 30 s
- *   - Closes after 2 consecutive successful probes
+ * #1606 — Circuits are driven by StellarRpcCircuitService: thresholds come
+ * from STELLAR_RPC_CIRCUIT_* config (defaults: reads open after 5
+ * consecutive outage failures and probe after 30 s; writes after 8 and
+ * 60 s), only outage-class errors (network, timeout, 5xx, 429) count, and
+ * an open circuit fails fast with DependencyUnavailableException
+ * (503, code DEPENDENCY_UNAVAILABLE).
  *
  * #1373 — Each call additionally goes through HorizonEndpointSelectorService
  * to pick among the configured Horizon endpoints (`STELLAR_HORIZON_URLS`),
@@ -38,23 +38,27 @@ const CIRCUIT_WRITE = 'stellar-horizon-write';
 export class StellarProviderService {
   private readonly logger = new Logger(StellarProviderService.name);
   private readonly servers = new Map<string, StellarSdk.Horizon.Server>();
+  private readonly rpcCircuit: StellarRpcCircuitService;
 
   constructor(
     private readonly stellarConfig: StellarConfigService,
     private readonly circuitBreaker: CircuitBreakerService,
     private readonly endpointSelector: HorizonEndpointSelectorService,
-  ) {}
+    @Optional() rpcCircuit?: StellarRpcCircuitService,
+  ) {
+    this.rpcCircuit = rpcCircuit ?? new StellarRpcCircuitService(circuitBreaker);
+  }
 
   /** Load account data — uses the read circuit. */
   async loadAccount(publicKey: string): Promise<StellarSdk.AccountResponse> {
-    return this.executeWithFailover(CIRCUIT_READ, (server) =>
+    return this.executeWithFailover('horizon-read', (server) =>
       server.loadAccount(publicKey),
     );
   }
 
   /** Fetch the latest ledger sequence — uses the read circuit. */
   async fetchLatestLedger(): Promise<number> {
-    return this.executeWithFailover(CIRCUIT_READ, async (server) => {
+    return this.executeWithFailover('horizon-read', async (server) => {
       const ledgers = await server.ledgers().order('desc').limit(1).call();
       return ledgers.records[0].sequence;
     });
@@ -64,20 +68,18 @@ export class StellarProviderService {
   async submitTransaction(
     transaction: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction,
   ): Promise<StellarSdk.Horizon.HorizonApi.SubmitTransactionResponse> {
-    return this.executeWithFailover(
-      CIRCUIT_WRITE,
-      (server) => server.submitTransaction(transaction),
-      // Write operations use a slightly higher failure threshold so transient
-      // network blips don't prematurely block submissions.
-      { failureThreshold: 8, recoveryTimeMs: 60_000 },
+    // Write operations use a higher default failure threshold (see
+    // DEFAULT_STELLAR_RPC_CIRCUIT_POLICIES) so transient blips don't block submissions.
+    return this.executeWithFailover('horizon-write', (server) =>
+      server.submitTransaction(transaction),
     );
   }
 
   /** Expose current circuit states for health checks / metrics endpoints. */
   getCircuitStates(): { read: string; write: string } {
     return {
-      read: this.circuitBreaker.getState(CIRCUIT_READ),
-      write: this.circuitBreaker.getState(CIRCUIT_WRITE),
+      read: this.rpcCircuit.getState('horizon-read'),
+      write: this.rpcCircuit.getState('horizon-write'),
     };
   }
 
@@ -93,27 +95,22 @@ export class StellarProviderService {
    * ones rejoin the rotation.
    */
   private async executeWithFailover<T>(
-    circuit: string,
+    dependency: StellarRpcDependency,
     fn: (server: StellarSdk.Horizon.Server) => Promise<T>,
-    circuitOptions?: Parameters<CircuitBreakerService['execute']>[2],
   ): Promise<T> {
     const url = this.endpointSelector.selectEndpoint();
     const server = this.serverFor(url);
 
-    return this.circuitBreaker.execute(
-      circuit,
-      async () => {
-        try {
-          const result = await fn(server);
-          this.endpointSelector.reportSuccess(url);
-          return result;
-        } catch (error) {
-          this.endpointSelector.reportFailure(url);
-          throw error;
-        }
-      },
-      circuitOptions,
-    );
+    return this.rpcCircuit.execute(dependency, async () => {
+      try {
+        const result = await fn(server);
+        this.endpointSelector.reportSuccess(url);
+        return result;
+      } catch (error) {
+        this.endpointSelector.reportFailure(url);
+        throw error;
+      }
+    });
   }
 
   private serverFor(url: string): StellarSdk.Horizon.Server {

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { CompetitionService } from './competition.service';
 import { CreateCompetitionDto } from './dto/create-competition.dto';
 import { JoinCompetitionDto } from './dto/join-competition.dto';
@@ -17,6 +18,7 @@ import { Participant } from './entities/participant.entity';
 import { CompetitionTrade } from './entities/competition-trade.entity';
 import { CompetitionLeaderboardDto } from './dto/competition-leaderboard.dto';
 
+@ApiTags('competitions')
 @Controller('competitions')
 export class CompetitionController {
   constructor(private readonly competitionService: CompetitionService) {}

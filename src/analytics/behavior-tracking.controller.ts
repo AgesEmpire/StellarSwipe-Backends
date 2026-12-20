@@ -9,6 +9,7 @@ import {
   BadRequestException,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { BehaviorTrackingService } from './behavior-tracking.service';
 import {
   EndSessionDto,
@@ -21,6 +22,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserPreference } from '../users/entities/user-preference.entity';
 
+@ApiTags('analytics')
 @Controller('analytics/behavior')
 export class BehaviorTrackingController {
   constructor(

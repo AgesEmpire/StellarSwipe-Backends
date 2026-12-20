@@ -1,4 +1,5 @@
 import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ApiKeyAuthGuard } from '../guards/api-key-auth.guard';
 import { RequireScopes } from '../decorators/require-scopes.decorator';
 
@@ -9,7 +10,9 @@ import { RequireScopes } from '../decorators/require-scopes.decorator';
  * your endpoints and enforce permission scopes.
  */
 
+@ApiTags('example')
 @Controller('example')
+@ApiSecurity('apiKey')
 @UseGuards(ApiKeyAuthGuard)
 export class ExampleController {
   /**

@@ -9,6 +9,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DeadLetterService } from './dead-letter.service';
 import { DeadLetterRecord, DeadLetterStatus } from './dead-letter.types';
 
@@ -17,6 +18,7 @@ import { DeadLetterRecord, DeadLetterStatus } from './dead-letter.types';
  * queue messages. Replay is only allowed for records that are still in a
  * terminal (dead-lettered) state and have not exceeded the replay limit.
  */
+@ApiTags('queue')
 @Controller('queue/dead-letter')
 export class DeadLetterController {
   constructor(private readonly deadLetterService: DeadLetterService) {}

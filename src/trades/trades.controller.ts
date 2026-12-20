@@ -17,7 +17,7 @@ import {
   Res,
   Header,
 } from '@nestjs/common';
-import { ApiResponse } from '@nestjs/swagger';
+import { ApiResponse, ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { TradeFailureResponseDto } from './dto/trade-failure.dto';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { buildPaginationLinks } from '../common/pagination/pagination-links.util';
@@ -61,6 +61,7 @@ import { PaginatedTradeHistoryDto } from './trade-history.service';
 import { ApiDeprecated } from '../versioning/decorators/api-deprecated.decorator';
 import { RejectDuplicateJsonKeys } from '../common/decorators/reject-duplicate-json-keys.decorator';
 
+@ApiTags('trades')
 @Controller('trades')
 @RejectDuplicateJsonKeys()
 @UseInterceptors(IdempotencyInterceptor)
@@ -162,6 +163,7 @@ export class TradesController {
    * GET /trades/:tradeId
    */
   @Get(':tradeId')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, OwnershipGuard)
   @CheckOwnership('tradeId', Trade)
   @RequireScopes(ApiKeyScope.TRADES_READ)
@@ -351,6 +353,7 @@ export class TradesController {
    * GET /trades/:tradeId/outcome
    */
   @Get(':tradeId/outcome')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, OwnershipGuard)
   @CheckOwnership('tradeId', Trade)
   @RequireScopes(ApiKeyScope.TRADES_READ)
@@ -366,6 +369,7 @@ export class TradesController {
    * GET /trades/outcomes
    */
   @Get('outcomes')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.TRADES_READ)
   queryOutcomes(@Query() query: TradeOutcomeQueryDto, @Request() req: any) {
@@ -377,6 +381,7 @@ export class TradesController {
    * GET /trades/export?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
    */
   @Get('export')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 3600 })
   @Header('Content-Type', 'text/csv')

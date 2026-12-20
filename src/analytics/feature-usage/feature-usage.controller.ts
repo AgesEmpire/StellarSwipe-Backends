@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, Query, Logger } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FeatureTrackerService } from './feature-tracker.service';
 import {
   TrackFeatureUsageDto,
@@ -13,6 +14,7 @@ import {
 } from './dto/usage-report.dto';
 import { AdoptionCurveQueryDto } from './dto/adoption-curve.dto';
 
+@ApiTags('analytics')
 @Controller('analytics/features')
 export class FeatureUsageController {
   private readonly logger = new Logger(FeatureUsageController.name);

@@ -12,6 +12,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { ApiBody, ApiTags } from '@nestjs/swagger';
 import { SandboxManagerService } from './sandbox-manager.service';
 import { MockProviderService } from './services/mock-provider.service';
 import { CreateSandboxDto } from './dto/create-sandbox.dto';
@@ -27,6 +28,7 @@ import { TestDataSnapshot } from './entities/test-data-snapshot.entity';
  *
  * Base path: /sandbox
  */
+@ApiTags('sandbox')
 @Controller('sandbox')
 export class SandboxController {
   private readonly logger = new Logger(SandboxController.name);
@@ -108,6 +110,17 @@ export class SandboxController {
    * Fork an existing sandbox into a new environment.
    */
   @Post(':id/clone')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        ownerId: { type: 'string' },
+        copyData: { type: 'boolean' },
+      },
+    },
+  })
   async clone(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { name: string; ownerId?: string; copyData?: boolean },
@@ -154,6 +167,16 @@ export class SandboxController {
    * Toggle a feature flag in the sandbox.
    */
   @Patch(':id/flags')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['flag', 'value'],
+      properties: {
+        flag: { type: 'string' },
+        value: { type: 'boolean' },
+      },
+    },
+  })
   async setFlag(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { flag: string; value: boolean },
@@ -180,6 +203,16 @@ export class SandboxController {
    * Toggle chaos mode on the sandbox's mock providers.
    */
   @Post(':id/chaos')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['enabled'],
+      properties: {
+        enabled: { type: 'boolean' },
+        failureRate: { type: 'number' },
+      },
+    },
+  })
   async toggleChaos(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { enabled: boolean; failureRate?: number },

@@ -1,7 +1,9 @@
 import { Controller, Post, Get, Body, Param, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { LtvCalculatorService } from './ltv-calculator.service';
 import { LtvCalculationDto } from './dto/ltv-calculation.dto';
 
+@ApiTags('analytics')
 @Controller('analytics/ltv')
 export class LtvController {
   constructor(private readonly ltvService: LtvCalculatorService) {}

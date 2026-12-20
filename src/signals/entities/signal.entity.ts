@@ -46,6 +46,10 @@ export enum SignalOutcome {
 }
 
 @Entity('signals')
+@Index('UQ_signals_provider_source_revision', ['providerId', 'sourceRevisionId'], {
+  unique: true,
+  where: '"source_revision_id" IS NOT NULL',
+})
 export class Signal {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -183,6 +187,20 @@ export class Signal {
 
   @Column({ name: 'version', type: 'int', default: 1 })
   version!: number;
+
+  /**
+   * Upstream revision identifier supplied by the provider for this signal.
+   * Combined with providerId it uniquely identifies a provider signal
+   * revision so repeated deliveries of the same upstream revision are
+   * deduplicated (#1597).
+   */
+  @Column({
+    name: 'source_revision_id',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  sourceRevisionId!: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })
   createdAt!: Date;

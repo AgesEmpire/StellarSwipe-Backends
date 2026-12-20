@@ -17,6 +17,8 @@ import { RequireFlag } from '../feature-flags/decorators/require-flag.decorator'
 // import { UserRole } from '../users/enums/user-role.enum';
 import { TracingService } from '../tracing/tracing.service';
 import { PriorityQueueService } from '../queue/priority-queue.service';
+import { AchievementPreviewService } from './achievement-preview.service';
+import { PreviewAchievementEligibilityDto } from './dto/achievement-preview.dto';
 
 @ApiTags('Admin Management')
 @ApiBearerAuth()
@@ -28,6 +30,7 @@ export class AdminController {
         private readonly analyticsService: AdminAnalyticsService,
         private readonly tracingService: TracingService,
         private readonly priorityQueueService: PriorityQueueService,
+        private readonly achievementPreviewService: AchievementPreviewService,
     ) { }
 
     // --- USER MANAGEMENT ---
@@ -78,6 +81,22 @@ export class AdminController {
     async adjustBalance(@Request() req: any, @Body() dto: AdjustBalanceDto) {
         const adminId = req.user?.id || 'system-admin-id';
         return this.adminService.adjustBalance(adminId, dto);
+    }
+
+    // --- ACHIEVEMENT ELIGIBILITY PREVIEW (read-only) ---
+
+    @Post('achievements/preview/:userId')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary:
+            'Preview achievement eligibility for a user under a proposed rule (no awards granted)',
+    })
+    @ApiParam({ name: 'userId', description: 'User ID' })
+    async previewAchievementEligibility(
+        @Param('userId') userId: string,
+        @Body() dto: PreviewAchievementEligibilityDto,
+    ) {
+        return this.achievementPreviewService.preview(userId, dto.rule);
     }
 
     // --- SIGNAL MODERATION ---

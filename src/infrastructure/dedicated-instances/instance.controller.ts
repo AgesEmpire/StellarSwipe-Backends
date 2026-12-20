@@ -11,12 +11,15 @@ import {
   UseGuards,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InstanceProvisionerService } from './instance-provisioner.service';
 import { ProvisionInstanceDto } from './dto/provision-instance.dto';
 import { ResourceConfigDto } from './dto/resource-config.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 
+@ApiTags('infrastructure')
 @Controller('infrastructure/instances')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class InstanceController {
   constructor(private readonly provisionerService: InstanceProvisionerService) {}

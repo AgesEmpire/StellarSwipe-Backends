@@ -65,7 +65,7 @@ export class User {
   @Column({ nullable: true, type: 'text', transformer: encryptedColumn() })
   bio?: string;
 
-  @Column({ type: 'varchar', length: 2048, nullable: true })
+  @Column({ name: 'avatar_url', type: 'varchar', length: 2048, nullable: true })
   avatarUrl?: string;
 
   @Column({ default: true })

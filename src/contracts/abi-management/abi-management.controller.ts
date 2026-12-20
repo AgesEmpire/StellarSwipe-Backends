@@ -1,9 +1,12 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AbiManagementService } from './abi-management.service';
 import { UploadAbiDto } from './dto/upload-abi.dto';
 
+@ApiTags('contracts')
 @Controller('contracts/abi-management')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class AbiManagementController {
   constructor(private readonly abiManagementService: AbiManagementService) {}

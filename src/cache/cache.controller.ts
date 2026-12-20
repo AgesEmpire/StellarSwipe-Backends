@@ -1,7 +1,9 @@
 import { Controller, Get, Post, Delete, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { CacheMetricsService } from './monitoring/cache-metrics.service';
 import { CacheInvalidatorService, InvalidationEvent } from './invalidation/cache-invalidator.service';
 
+@ApiTags('cache')
 @Controller('cache')
 export class CacheController {
   constructor(

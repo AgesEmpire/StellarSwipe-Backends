@@ -20,6 +20,8 @@ export const appConfig = registerAs('app', (): AppConfig => ({
     process.env.SLIPPAGE_TOLERANCE_BPS || '50',
     10,
   ),
+  // Serves Swagger UI at /api/docs. Unset means: on everywhere except mainnet.
+  docsEnabled: process.env.DOCS_ENABLED,
   // #1058 — max time to wait for in-flight HTTP requests to drain after
   // SIGTERM/SIGINT before the shutdown proceeds to close resources anyway.
   shutdownDrainTimeoutMs: parseInt(

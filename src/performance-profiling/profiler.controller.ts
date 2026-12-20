@@ -14,6 +14,7 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ProfilerService } from './profiler.service';
 import { ProfileConfigDto } from './dto/profile-config.dto';
 import { ProfileSessionStatus } from './entities/profile-session.entity';
@@ -22,6 +23,7 @@ import { ProfileSessionStatus } from './entities/profile-session.entity';
 // import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 // import { Roles } from '../auth/roles.decorator';
 
+@ApiTags('profiler')
 @Controller('profiler')
 // @UseGuards(JwtAuthGuard)
 export class ProfilerController {
