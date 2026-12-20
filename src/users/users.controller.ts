@@ -8,12 +8,18 @@ import {
     Param,
     Patch,
     Post,
+    Req,
+    UseGuards,
     UsePipes,
     ValidationPipe,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { UserProfileDto } from './dto/user-profile.dto';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
 
@@ -21,6 +27,41 @@ import { UserPreference } from './entities/user-preference.entity';
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class UsersController {
     constructor(private readonly usersService: UsersService) { }
+
+    /**
+     * Get the authenticated user's own profile
+     */
+    @Get('me')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: "Get the authenticated user's profile" })
+    @ApiResponse({ status: 200, type: UserProfileDto })
+    @ApiResponse({ status: 401, description: 'Authentication required' })
+    async getMe(@Req() req: { user: { id: string } }): Promise<UserProfileDto> {
+        return UserProfileDto.from(await this.usersService.findById(req.user.id));
+    }
+
+    /**
+     * Update the authenticated user's own profile
+     */
+    @Patch('me')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: "Update the authenticated user's name, bio or avatar" })
+    @ApiResponse({ status: 200, type: UserProfileDto })
+    @ApiResponse({ status: 400, description: 'Invalid profile fields' })
+    @ApiResponse({ status: 401, description: 'Authentication required' })
+    async updateMe(
+        @Req() req: { user: { id: string } },
+        @Body() { name, bio, avatarUrl }: UpdateProfileDto,
+    ): Promise<UserProfileDto> {
+        const user = await this.usersService.update(req.user.id, {
+            displayName: name,
+            bio,
+            avatarUrl,
+        });
+        return UserProfileDto.from(user);
+    }
 
     /**
      * Create a new user with wallet address

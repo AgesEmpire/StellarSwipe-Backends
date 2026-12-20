@@ -5,7 +5,7 @@ import {
     ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
@@ -14,6 +14,13 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
 import { restoreOrThrow } from '../common/services/soft-delete.helper';
 import { CacheInvalidationService } from '../cache/cache-invalidation.service';
+import { EncryptedColumnTransformer } from '../security/encrypted-column.transformer';
+import { normalizeEmailForLookup } from './normalize-email';
+
+const PG_UNIQUE_VIOLATION = '23505';
+
+/** `passwordHash` is internal-only: the public DTO never accepts a password. */
+export type CreateUserInput = CreateUserDto & { passwordHash?: string };
 
 /**
  * Fields a user is allowed to change on their own profile. Anything not
@@ -81,7 +88,7 @@ export class UsersService {
     ): Partial<Pick<User, EditableProfileField>> {
         const sanitized: Partial<Pick<User, EditableProfileField>> = {};
         for (const field of EDITABLE_PROFILE_FIELDS) {
-            if (Object.prototype.hasOwnProperty.call(payload, field)) {
+            if (payload[field] !== undefined) {
                 (sanitized as Record<string, unknown>)[field] = payload[field];
             }
         }
@@ -102,27 +109,69 @@ export class UsersService {
         return normalized as T;
     }
 
-    async createUser(createUserDto: CreateUserDto): Promise<User> {
-        const normalizedDto = this.normalizeIdentifiers(
-            createUserDto as unknown as Record<string, unknown>,
-        ) as unknown as CreateUserDto;
+    /**
+     * Digests to match `emailHash` against; the first is the one to store.
+     * `email` itself is encrypted non-deterministically and can't be queried.
+     */
+    private emailHashes(email: string): string[] {
+        return EncryptedColumnTransformer.blindIndexes(normalizeEmailForLookup(email));
+    }
 
-        const existingUser = await this.userRepository.findOne({
-            where: { walletAddress: normalizedDto.walletAddress },
-            withDeleted: true,
-        });
-
-        if (existingUser) {
-            if (existingUser.deletedAt) {
-                // Restore soft-deleted user
-                await this.userRepository.restore(existingUser.id);
-                return this.findByWalletAddress(normalizedDto.walletAddress!);
+    /** Runs a write, reporting a unique-constraint violation as a 409. */
+    private async rejectDuplicates<T>(write: () => Promise<T>): Promise<T> {
+        try {
+            return await write();
+        } catch (error) {
+            const code = (error as any)?.driverError?.code ?? (error as any)?.code;
+            if (code === PG_UNIQUE_VIOLATION) {
+                throw new ConflictException(
+                    'Username, email or wallet address is already in use',
+                );
             }
-            throw new ConflictException('User with this wallet address already exists');
+            throw error;
+        }
+    }
+
+    async createUser(input: CreateUserInput): Promise<User> {
+        const { passwordHash, ...profile } = this.normalizeIdentifiers(
+            input as unknown as Record<string, unknown>,
+        ) as unknown as CreateUserInput;
+
+        // Skipped for email accounts: an undefined `where` value would match
+        // an arbitrary user.
+        if (profile.walletAddress) {
+            const existingUser = await this.userRepository.findOne({
+                where: { walletAddress: profile.walletAddress },
+                withDeleted: true,
+            });
+
+            if (existingUser) {
+                if (existingUser.deletedAt) {
+                    // Restore soft-deleted user
+                    await this.userRepository.restore(existingUser.id);
+                    return this.findByWalletAddress(profile.walletAddress);
+                }
+                throw new ConflictException('User with this wallet address already exists');
+            }
         }
 
-        const user = this.userRepository.create(normalizedDto);
-        const savedUser = await this.userRepository.save(user);
+        const emailHashes = profile.email ? this.emailHashes(profile.email) : [];
+        if (emailHashes.length > 0) {
+            const emailOwner = await this.userRepository.findOne({
+                where: { emailHash: In(emailHashes) },
+                withDeleted: true,
+            });
+            if (emailOwner) {
+                throw new ConflictException('User with this email already exists');
+            }
+        }
+
+        const user = this.userRepository.create({
+            ...profile,
+            emailHash: emailHashes[0],
+            password: passwordHash,
+        });
+        const savedUser = await this.rejectDuplicates(() => this.userRepository.save(user));
 
         // Create default preferences for new user
         const preference = this.preferenceRepository.create({
@@ -199,7 +248,7 @@ export class UsersService {
 
     async findByEmail(email: string): Promise<User> {
         const user = await this.userRepository.findOne({
-            where: { email: normalizeIdentifier(email) },
+            where: { emailHash: In(this.emailHashes(email)) },
             relations: ['preference', 'sessions'],
         });
 
@@ -217,7 +266,7 @@ export class UsersService {
      */
     async findByEmailWithPassword(email: string): Promise<User | null> {
         return this.userRepository.findOne({
-            where: { email: normalizeIdentifier(email) },
+            where: { emailHash: In(this.emailHashes(email)) },
             select: {
                 id: true,
                 email: true,
@@ -276,6 +325,139 @@ export class UsersService {
 
     /**
      * Update a user's own profile. Only explicitly editable fields are mapped
-     * from the request payload; protected columns (role
+     * from the payload; protected columns (role, isActive, walletAddress,
+     * password, ...) are ignored so they cannot be mass-assigned. Omitted
+     * fields are left unchanged and `null` clears a field.
+     */
+    async update(
+        userId: string,
+        payload: Record<string, unknown>,
+    ): Promise<User> {
+        const user = await this.findById(userId);
+        const updates: Partial<Pick<User, EditableProfileField | 'emailHash'>> = this.normalizeIdentifiers(
+            this.pickEditableProfileFields(payload),
+        );
 
-/* … truncated 1960 chars — edit only what you need near the top … */
+        if (Object.keys(updates).length === 0) {
+            return user;
+        }
+
+        if (updates.email !== undefined) {
+            updates.emailHash = updates.email
+                ? this.emailHashes(updates.email)[0]
+                : null;
+        }
+
+        await this.rejectDuplicates(() =>
+            this.userRepository.update({ id: user.id }, updates),
+        );
+        await this.cacheInvalidation.invalidateUserProfile(user.id);
+
+        return this.findById(user.id);
+    }
+
+    async updatePreferences(
+        walletAddress: string,
+        updatePreferenceDto: UpdatePreferenceDto,
+    ): Promise<UserPreference> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        let result: UserPreference;
+        if (!user.preference) {
+            const preference = this.preferenceRepository.create({
+                userId: user.id,
+                ...updatePreferenceDto,
+            });
+            result = await this.preferenceRepository.save(preference);
+        } else {
+            await this.preferenceRepository.update(user.preference.id, updatePreferenceDto);
+            const updatedPreference = await this.preferenceRepository.findOne({
+                where: { id: user.preference.id },
+            });
+            if (!updatedPreference) {
+                throw new NotFoundException('Preference not found');
+            }
+            result = updatedPreference;
+        }
+
+        // Write-through invalidation: evict stale user profile cache
+        await this.cacheInvalidation.invalidateUserPreferences(user.id);
+        return result;
+    }
+
+    async getPreferences(walletAddress: string): Promise<UserPreference> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        if (!user.preference) {
+            throw new NotFoundException('User preferences not found');
+        }
+
+        return user.preference;
+    }
+
+    async updateLastLogin(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.userRepository.update(user.id, { lastLoginAt: new Date() });
+    }
+
+    async softDelete(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.userRepository.softDelete(user.id);
+    }
+
+    async restore(walletAddress: string): Promise<User> {
+        const user = await this.userRepository.findOne({
+            where: { walletAddress },
+            withDeleted: true,
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        await restoreOrThrow(this.userRepository, user.id, 'User not found');
+        return this.findByWalletAddress(walletAddress);
+    }
+
+    async createSession(
+        walletAddress: string,
+        token: string,
+        expiresAt: Date,
+        deviceInfo?: string,
+        ipAddress?: string,
+    ): Promise<Session> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        const session = this.sessionRepository.create({
+            userId: user.id,
+            token,
+            expiresAt,
+            deviceInfo,
+            ipAddress,
+            lastActivityAt: new Date(),
+        });
+
+        return this.sessionRepository.save(session);
+    }
+
+    async findSessionByToken(token: string): Promise<Session | null> {
+        return this.sessionRepository.findOne({
+            where: { token, isActive: true },
+            relations: ['user'],
+        });
+    }
+
+    async invalidateSession(token: string): Promise<void> {
+        await this.sessionRepository.update({ token }, { isActive: false });
+    }
+
+    async invalidateAllUserSessions(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.sessionRepository.update({ userId: user.id }, { isActive: false });
+    }
+
+    async updateSessionActivity(token: string): Promise<void> {
+        await this.sessionRepository.update(
+            { token },
+            { lastActivityAt: new Date() },
+        );
+    }
+}
