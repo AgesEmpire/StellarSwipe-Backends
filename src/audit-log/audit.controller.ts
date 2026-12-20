@@ -21,6 +21,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminRoleGuard } from '../admin/guards/admin-role.guard';
 import { AuditService, AuditLogPage } from './audit.service';
 import { AuditQueryDto } from './dto/audit-query.dto';
+import { ActivityFeedQueryDto } from './dto/activity-feed-query.dto';
 import { AuditLog } from './entities/audit-log.entity';
 
 /**
@@ -51,6 +52,17 @@ export class AuditController {
     const log = await this.auditService.findById(id);
     if (!log) throw new NotFoundException(`Audit log ${id} not found`);
     return log;
+  }
+
+  @Get('activity-feed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Search the activity feed by actor, entity and time range (bounded window and page size)',
+  })
+  @ApiOkResponse({ description: 'Paginated activity feed results' })
+  async activityFeed(@Query() dto: ActivityFeedQueryDto): Promise<AuditLogPage> {
+    return this.auditService.searchActivityFeed(dto);
   }
 
   @Get('users/:userId')

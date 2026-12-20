@@ -2,12 +2,19 @@ import {
   Injectable,
   Logger,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, FindOptionsWhere, LessThan } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AuditLog, AuditAction, AuditStatus } from './entities/audit-log.entity';
 import { AuditQueryDto, CreateAuditLogDto } from './dto/audit-query.dto';
+import {
+  ActivityFeedQueryDto,
+  ACTIVITY_FEED_DEFAULT_PAGE_SIZE,
+  ACTIVITY_FEED_MAX_PAGE_SIZE,
+  ACTIVITY_FEED_MAX_WINDOW_DAYS,
+} from './dto/activity-feed-query.dto';
 import { resolveRetentionDays } from '../common/retention/retention.config';
 
 const SENSITIVE_FIELDS = [
@@ -110,6 +117,64 @@ export class AuditService {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /**
+   * Bounded activity-feed search by actor, entity and time range.
+   * Enforces a maximum time window and page size.
+   */
+  async searchActivityFeed(
+    dto: ActivityFeedQueryDto,
+  ): Promise<AuditLogPage> {
+    const {
+      page = 1,
+      limit = ACTIVITY_FEED_DEFAULT_PAGE_SIZE,
+      actorId,
+      entityType,
+      entityId,
+      from,
+      to,
+    } = dto;
+
+    const effectiveLimit = Math.min(limit, ACTIVITY_FEED_MAX_PAGE_SIZE);
+    const end = to ? new Date(to) : new Date();
+    const start = from
+      ? new Date(from)
+      : new Date(end.getTime() - ACTIVITY_FEED_MAX_WINDOW_DAYS * 86400000);
+
+    if (start > end) {
+      throw new BadRequestException('`from` must be before `to`');
+    }
+
+    const maxWindowMs = ACTIVITY_FEED_MAX_WINDOW_DAYS * 86400000;
+    if (end.getTime() - start.getTime() > maxWindowMs) {
+      throw new BadRequestException(
+        `Time window must not exceed ${ACTIVITY_FEED_MAX_WINDOW_DAYS} days`,
+      );
+    }
+
+    const where: FindOptionsWhere<AuditLog> = {
+      createdAt: Between(start, end),
+    };
+    if (actorId) where.userId = actorId;
+    if (entityType) where.resource = entityType;
+    if (entityId) where.resourceId = entityId;
+
+    const skip = (page - 1) * effectiveLimit;
+    const [data, total] = await this.auditLogRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip,
+      take: effectiveLimit,
+    });
+
+    return {
+      data,
+      total,
+      page,
+      limit: effectiveLimit,
+      totalPages: Math.ceil(total / effectiveLimit),
     };
   }
 
