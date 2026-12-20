@@ -24,6 +24,10 @@ export class UpdatePreferenceDto {
     tradeNotifications?: boolean;
 
     @IsOptional()
+    @IsBoolean()
+    achievementProgressPublic?: boolean;
+
+    @IsOptional()
     @IsEnum(RiskLevel)
     riskLevel?: RiskLevel;
 

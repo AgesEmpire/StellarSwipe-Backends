@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FeatureFlagsService } from './feature-flags.service';
 import { CreateFlagDto, UpdateFlagDto } from './dto/create-flag.dto';
 import { FlagEvaluationResult } from './dto/evaluate-flag.dto';
 
+@ApiTags('feature-flags')
 @Controller('feature-flags')
 export class FeatureFlagsController {
   constructor(private readonly flagsService: FeatureFlagsService) {}

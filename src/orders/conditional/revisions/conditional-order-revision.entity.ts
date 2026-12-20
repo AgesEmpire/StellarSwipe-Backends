@@ -10,7 +10,7 @@ export interface RevisionFieldChange {
  * Append-only record of one accepted amendment to a conditional order (#1529).
  *
  * Rows are never updated or deleted (enforced by a DB trigger, see migration
- * 20261123180000). Only amendments that were actually applied produce a row:
+ * 1795456800000). Only amendments that were actually applied produce a row:
  * a rejected amendment rolls back with the order update, so no revision ever
  * describes a change that did not happen.
  */

@@ -6,23 +6,25 @@
  * docs/generated/openapi.json.
  *
  * Run via:
- *   npx ts-node -r tsconfig-paths/register scripts/generate-openapi.ts
- *
- * or via the npm script:
  *   npm run export:openapi
+ *
+ * The script loads the compiled application: the @nestjs/swagger compiler plugin
+ * (see nest-cli.json) adds the DTO and response schemas during `nest build`, so
+ * running it against src/ through ts-node would leave them out of the spec.
  */
 
 import { INestApplication } from '@nestjs/common';
 import { ModulesContainer, NestFactory, Reflector } from '@nestjs/core';
-import { SwaggerModule, DocumentBuilder, OpenAPIObject } from '@nestjs/swagger';
+import { SwaggerModule, OpenAPIObject } from '@nestjs/swagger';
 import { writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { AppModule } from '../src/app.module';
+import { AppModule } from '../dist/app.module';
+import { buildSwaggerConfig } from '../dist/config/swagger.config';
 import {
   DEPRECATED_KEY,
   DEPRECATION_METADATA_KEY,
   DeprecationOptions,
-} from '../src/versioning/decorators/deprecated.decorator';
+} from '../dist/versioning/decorators/deprecated.decorator';
 
 /**
  * Fails generation when the runtime @Deprecated() policy and the OpenAPI
@@ -85,12 +87,7 @@ async function bootstrap() {
     logger: ['error', 'warn'],
   });
 
-  const config = new DocumentBuilder()
-    .setTitle('StellarSwipe API')
-    .setDescription('StellarSwipe backend REST API')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  const config = buildSwaggerConfig();
 
   const document = SwaggerModule.createDocument(app, config);
   assertDeprecationPolicyMatchesSpec(app, document);

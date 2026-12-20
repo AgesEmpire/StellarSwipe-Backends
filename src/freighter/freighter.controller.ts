@@ -7,6 +7,9 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { AUTH_THROTTLE } from '../common/decorators/rate-limit.decorator';
 import { FreighterService } from './freighter.service';
 import {
   FreighterChallengeDto,
@@ -15,7 +18,9 @@ import {
 } from './dto/freighter.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@ApiTags('auth')
 @Controller('auth/freighter')
+@Throttle(AUTH_THROTTLE)
 export class FreighterController {
   constructor(private readonly freighterService: FreighterService) {}
 
@@ -32,12 +37,14 @@ export class FreighterController {
     });
   }
 
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Post('validate-action')
   validateAction(@Body() dto: FreighterActionDto) {
     return this.freighterService.validateSensitiveAction(dto);
   }
 
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Delete('session')
   revokeSession(@Query('sessionId') sessionId: string) {

@@ -25,6 +25,14 @@ export class EncryptedColumnTransformer implements ValueTransformer {
     EncryptedColumnTransformer.service = service;
   }
 
+  /** Lookup digests for an encrypted value; see EncryptionService.blindIndexes(). */
+  static blindIndexes(value: string): string[] {
+    if (!EncryptedColumnTransformer.service) {
+      throw new Error('EncryptedColumnTransformer not initialised — call EncryptedColumnTransformer.init()');
+    }
+    return EncryptedColumnTransformer.service.blindIndexes(value);
+  }
+
   /** Encrypt before writing to DB. Passes through null/undefined unchanged. */
   to(value: string | null | undefined): string | null | undefined {
     if (value == null) return value;

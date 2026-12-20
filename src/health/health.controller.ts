@@ -1,17 +1,20 @@
 import {
   Controller,
   Get,
-  HttpCode,
   OnApplicationBootstrap,
   Logger,
   UseGuards,
   BeforeApplicationShutdown,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   HealthCheck,
+  HealthCheckError,
   HealthCheckService,
   HealthCheckResult,
+  HealthIndicatorResult,
 } from '@nestjs/terminus';
 import { ReadinessService } from './readiness.service';
 import {
@@ -29,9 +32,14 @@ import {
   ServiceHealthSummary,
 } from './health-summary.service';
 import { HealthMetricsAuthGuard } from '../common/guards/health-metrics-auth.guard';
+import { IsPublic } from '../common/decorators/public.decorator';
+import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { AuditExempt } from '../audit-log/decorators/audit-exempt.decorator';
 
+@ApiTags('health')
 @Controller('health')
+@ApiBearerAuth()
+@ApiSecurity('apiKey')
 @UseGuards(HealthMetricsAuthGuard)
 @AuditExempt()
 export class HealthController
@@ -52,7 +60,7 @@ export class HealthController
     private databasePoolHealth: DatabasePoolHealthIndicator,
     private transactionReadinessHealth: TransactionReadinessIndicator,
     private healthSummary: HealthSummaryService,
-    private readiness: ReadinessService,
+    private readinessService: ReadinessService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -69,10 +77,10 @@ export class HealthController
           'Startup health check passed: database and cache are ready',
         );
         // Issue #1038: mark ready only after startup work completes
-        this.readiness.markReady();
+        this.readinessService.markReady();
         return;
       } catch (err) {
-        this.readiness.markNotReady(`startup_check_failed:attempt_${attempt}`);
+        this.readinessService.markNotReady(`startup_check_failed:attempt_${attempt}`);
         this.logger.warn(
           `Startup health check attempt ${attempt}/${maxRetries} failed: ${(err as Error).message}`,
         );
@@ -129,18 +137,37 @@ export class HealthController
     };
   }
 
+  /** Reports the application itself; down once shutdown starts so traffic drains. */
+  private appHealth(): HealthIndicatorResult {
+    if (this.shuttingDown) {
+      throw new HealthCheckError('Application is shutting down', {
+        app: { status: 'down', message: 'Instance is draining' },
+      });
+    }
+    return {
+      app: { status: 'up', uptimeSeconds: Math.round(process.uptime()) },
+    };
+  }
+
+  /**
+   * GET /health — application, database and Redis status for load balancers
+   * and monitoring tools. Returns 200 when everything is healthy and 503 with
+   * per-dependency details otherwise. Public and exempt from rate limiting.
+   * Blockchain, queue and broker checks have their own routes and /summary.
+   */
   @Get()
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
   @HealthCheck()
+  @ApiOperation({ summary: 'Application, database and Redis health' })
+  // An empty requirement marks the class-level authentication as optional here.
+  @ApiSecurity({})
   async check(): Promise<HealthCheckResult> {
     return this.health.check([
+      () => this.appHealth(),
       () => this.databaseHealth.isHealthy('database'),
-      () => this.databasePoolHealth.isHealthy('database_pool'),
-      () => this.transactionReadinessHealth.isHealthy('database_transaction'),
-      () => this.redisHealth.isHealthy('cache'),
-      () => this.stellarHealth.isHealthy('stellar'),
-      () => this.sorobanHealth.isHealthy('soroban'),
-      () => this.queueHealth.isHealthy('queue'),
-      () => this.kafkaHealth.isHealthy('broker'),
+      () => this.redisHealth.isHealthy('redis'),
     ]);
   }
 
@@ -210,46 +237,18 @@ export class HealthController
    * all critical dependencies are healthy. Returns 503 during startup, shutdown,
    * or dependency failure — distinguishing these from process death (liveness).
    * Issue #1038.
-   *
-   * Issue #1233: pending database migrations surface as a distinct readiness
-   * failure (reason: 'pending_migrations') so schema incompatibility is
-   * distinguishable from a generic database outage. Liveness is unaffected.
    */
   @Get('readiness')
   @HealthCheck()
   async readiness(): Promise<HealthCheckResult> {
-    return this.runReadiness();
-  @HttpCode(200)
-  async readiness(): Promise<HealthCheckResult & { ready: boolean; reason?: string }> {
-    if (!this.readiness.isReady()) {
-      const reason = this.readiness.getNotReadyReason() ?? 'not_ready';
-      return { status: 'error', details: {}, error: {}, info: {}, ready: false, reason } as any;
-    }
-    try {
-      const result = await this.health.check([
-        () => this.databaseHealth.isHealthy('database'),
-        () => this.databasePoolHealth.isHealthy('database_pool'),
-        () => this.redisHealth.isHealthy('cache'),
-        () => this.queueHealth.isHealthy('queue'),
-      ]);
-      return { ...result, ready: result.status === 'ok' };
-    } catch (err) {
-      const message = (err as Error).message ?? '';
-      // Distinguish pending migrations from a generic database outage without
-      // leaking connection details or credentials.
-      const reason = /migration/i.test(message)
-        ? 'pending_migrations'
-        : 'dependency_unavailable';
-      this.logger.warn(`Readiness check failed (${reason})`);
-      return {
+    if (!this.readinessService.isReady()) {
+      const reason = this.readinessService.getNotReadyReason() ?? 'not_ready';
+      throw new ServiceUnavailableException({
         status: 'error',
-        details: {},
-        error: {},
-        info: {},
-        ready: false,
-        reason,
-      } as any;
+        error: { readiness: { status: 'down', reason } },
+      });
     }
+    return this.runReadiness();
   }
 
   /**

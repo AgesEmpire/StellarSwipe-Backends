@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Patch, Body, Param } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { IncidentService } from './incident.service';
 import { CreateIncidentDto } from './dto/create-incident.dto';
 import { IncidentUpdateDto } from './dto/incident-update.dto';
 
+@ApiTags('incidents')
 @Controller('incidents')
 export class IncidentController {
   constructor(private readonly incidentService: IncidentService) {}

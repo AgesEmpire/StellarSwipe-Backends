@@ -42,19 +42,31 @@ export class User {
   @Column({ unique: true, nullable: true, transformer: encryptedColumn() })
   email?: string;
 
-  @Column({ nullable: true, select: false })
+  /**
+   * Keyed digest of the normalized email. `email` is encrypted with a random
+   * IV, so lookups and uniqueness have to go through this column instead.
+   */
+  @Index('UQ_users_emailHash', { unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  emailHash?: string;
+
+  /** bcrypt hash — never the plaintext password. */
+  @Column({ name: 'passwordHash', nullable: true, select: false })
   password?: string;
 
   @Column({ unique: true, nullable: true, length: 56 })
   walletAddress?: string;
 
-  /** Encrypted at rest — PII (display name). */
+  /** Encrypted at rest — PII (display name). Exposed as `name` by the API. */
   @Column({ nullable: true, length: 500, transformer: encryptedColumn() })
   displayName?: string;
 
   /** Encrypted at rest — PII (user bio). */
   @Column({ nullable: true, type: 'text', transformer: encryptedColumn() })
   bio?: string;
+
+  @Column({ name: 'avatar_url', type: 'varchar', length: 2048, nullable: true })
+  avatarUrl?: string;
 
   @Column({ default: true })
   isActive!: boolean;

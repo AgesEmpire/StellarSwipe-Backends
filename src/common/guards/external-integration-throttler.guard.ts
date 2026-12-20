@@ -69,6 +69,19 @@ export class ExternalIntegrationThrottlerGuard extends ThrottlerGuard {
     );
   }
 
+  /**
+   * The global ThrottlerGuard already counts every request under the default
+   * key. Use a separate key so a request is not counted twice against the
+   * same limit on routes that also apply this guard.
+   */
+  protected generateKey(
+    context: ExecutionContext,
+    suffix: string,
+    name: string,
+  ): string {
+    return super.generateKey(context, suffix, `external-${name}`);
+  }
+
   /** Use API key header if present, otherwise fall back to IP. */
   protected getIdentifier(request: any): string {
     const apiKey =

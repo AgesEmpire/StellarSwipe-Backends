@@ -12,6 +12,7 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OwnershipGuard } from '../common/guards/ownership.guard';
@@ -29,6 +30,7 @@ import {
 } from './dto';
 import { AdvancedOrderStatus } from './entities/advanced-order.entity';
 
+@ApiTags('trades')
 @Controller('trades/advanced')
 export class AdvancedOrdersController {
   constructor(
@@ -70,6 +72,7 @@ export class AdvancedOrdersController {
    * GET /trades/advanced/oco/:orderId
    */
   @Get('oco/:orderId')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, OwnershipGuard)
   @CheckOwnership('orderId', AdvancedOrder)
   async getOcoOrder(

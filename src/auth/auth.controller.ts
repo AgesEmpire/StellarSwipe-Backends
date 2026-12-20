@@ -1,16 +1,19 @@
 
 import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { SessionManagerService } from './session/session-manager.service';
 import { AuthChallengeDto } from './dto/auth-challenge.dto';
 import { VerifySignatureDto } from './dto/verify-signature.dto';
 import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { UserProfileDto } from '../users/dto/user-profile.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { UnlockAccountDto } from './dto/unlock-account.dto';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
 import { AuditAction } from '../audit-log/entities/audit-log.entity';
-import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
+import { AUTH_THROTTLE, RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from '../authorization/guards/roles.guard';
 import { Roles } from '../authorization/decorators/roles.decorator';
@@ -36,6 +39,7 @@ const RECOVERY_ACK = {
 @ApiTags('auth')
 @RejectDuplicateJsonKeys()
 @Controller('auth')
+@Throttle(AUTH_THROTTLE)
 export class AuthController {
     constructor(
         private readonly authService: AuthService,
@@ -45,12 +49,24 @@ export class AuthController {
     @Post('register')
     @HttpCode(HttpStatus.CREATED)
     @ApiOperation({ summary: 'Register a new user' })
-    @ApiResponse({ status: 201, description: 'User successfully registered' })
+    @ApiResponse({ status: 201, description: 'User successfully registered', type: UserProfileDto })
     @ApiResponse({ status: 400, description: 'Bad Request' })
+    @ApiResponse({ status: 409, description: 'Email or username is already in use' })
     @ApiResponse({ status: 429, description: 'Too many registration attempts — see Retry-After header' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 5, window: 60, keyBy: ['email'], accountLimit: 3, accountWindow: 300 })
-    async register(@Body() dto: RegisterDto) {
+    async register(@Body() dto: RegisterDto): Promise<UserProfileDto> {
         return this.authService.register(dto);
+    }
+
+    @Post('login')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Log in with email and password' })
+    @ApiResponse({ status: 200, description: 'Signed JWT access token and refresh token issued' })
+    @ApiResponse({ status: 401, description: 'Invalid email or password' })
+    @ApiResponse({ status: 429, description: 'Too many attempts — see Retry-After header' })
+    @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60, keyBy: ['email'], accountLimit: 10, accountWindow: 900 })
+    async login(@Body() dto: LoginDto, @Req() req: Request) {
+        return this.authService.login(dto, req);
     }
 
     @Post('forgot-password')
@@ -123,7 +139,7 @@ export class AuthController {
     @ApiOperation({ summary: 'Rotate a refresh token and issue a new access/refresh token pair' })
     @ApiResponse({ status: 200, description: 'New token pair issued; the presented refresh token is now invalid' })
     @ApiResponse({ status: 401, description: 'Invalid, expired, revoked, or already-rotated refresh token' })
-    @RateLimit({ tier: RateLimitTier.AUTH, limit: 20, window: 60 })
+    @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60 })
     async refresh(@Body('refreshToken') refreshToken: string, @Req() req: Request) {
         return this.sessionManager.rotateRefreshToken(refreshToken, req);
     }

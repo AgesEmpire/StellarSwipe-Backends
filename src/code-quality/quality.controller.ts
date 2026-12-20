@@ -1,7 +1,9 @@
 import { Controller, Get, Post, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { QualityMetricsService } from './quality-metrics.service';
 import { QualityReportDto } from './dto/quality-report.dto';
 
+@ApiTags('code-quality')
 @Controller('code-quality')
 export class QualityController {
   constructor(private readonly qualityMetricsService: QualityMetricsService) {}

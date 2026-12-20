@@ -11,6 +11,7 @@ export interface AppConfig {
   corsOrigin: string[];
   corsCredentials: boolean;
   slippageToleranceBps: number;
+  docsEnabled?: string;
   shutdownDrainTimeoutMs: number;
 }
 
@@ -58,7 +59,18 @@ export interface StellarConfig {
   maxCallDepth: number;
   maxCallDepthViolationPolicy: 'reject' | 'warn';
   horizonBulkhead: HorizonBulkheadConfig;
+  /**
+   * Purpose-specific Soroban contract allowlists (#1509). Keyed by network
+   * (`testnet` | `public`), then by operation purpose, then by contract ID.
+   * A missing network/purpose entry means "no policy" and fails closed.
+   */
+  sorobanContractAllowlist: SorobanContractAllowlist;
 }
+
+export type SorobanContractAllowlist = Record<
+  string,
+  Record<string, string[]>
+>;
 
 export interface RedisConfig {
   host: string;
@@ -72,6 +84,8 @@ export interface RedisConfig {
 export interface JwtConfig {
   secret: string;
   expiresIn: string;
+  issuer: string;
+  audience: string;
 }
 
 export interface SentryConfig {

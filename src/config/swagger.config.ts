@@ -12,7 +12,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
  */
 export function buildSwaggerConfig() {
   return new DocumentBuilder()
-    .setTitle('API')
+    .setTitle('StellarSwipe API')
     .setDescription(
       'Service API. Authenticate using a Bearer JWT for user sessions or an ' +
         'API key (`X-API-Key`) for machine-to-machine integrations. Protected ' +
@@ -39,7 +39,7 @@ export function buildSwaggerConfig() {
         description:
           'API key issued to trusted integrations. Send as the `X-API-Key` header.',
       },
-      'api-key',
+      'apiKey',
     )
     // OAuth2 flow documenting the permission scopes enforced by the API.
     .addOAuth2(
@@ -60,13 +60,12 @@ export function buildSwaggerConfig() {
       },
       'oauth2',
     )
-    .addSecurityRequirements('bearer')
     .build();
 }
 
 /**
  * Registers the Swagger/OpenAPI module on the given Nest application using the
- * shared security-aware configuration.
+ * shared security-aware configuration. Serves the UI at /api/docs.
  */
 export function setupSwagger(app: INestApplication): void {
   const config = buildSwaggerConfig();

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync } from 'crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_BYTES = 12; // 96-bit IV recommended for GCM
@@ -102,6 +102,18 @@ export class EncryptionService {
    */
   reEncrypt(ciphertext: string): string {
     return this.encrypt(this.decrypt(ciphertext));
+  }
+
+  /**
+   * Keyed, deterministic digests of a value, for equality lookups on columns
+   * whose ciphertext differs on every write. The first entry uses the current
+   * key and is the one to store; the rest cover ENCRYPTION_KEY_PREVIOUS so
+   * rows written before a key rotation can still be found.
+   */
+  blindIndexes(value: string): string[] {
+    return [this.key, ...this.previousKeys].map((key) =>
+      createHmac('sha256', key).update(`blind-index:${value}`).digest('hex'),
+    );
   }
 
   private parseCiphertext(ciphertext: string): { iv: Buffer; authTag: Buffer; data: Buffer } {

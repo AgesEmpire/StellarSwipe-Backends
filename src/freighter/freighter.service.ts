@@ -75,7 +75,7 @@ export class FreighterService {
     const tokens = await this.sessionManager.issueTokens(
       user.id,
       dto.publicKey,
-      { walletProvider: 'freighter', ...meta },
+      { walletProvider: 'freighter', ...meta, email: user.email },
     );
 
     this.logger.log(`Freighter session created for ${dto.publicKey}`);

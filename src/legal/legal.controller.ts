@@ -9,12 +9,14 @@ import {
   Query,
   Request,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DocumentManagerService } from './document-manager.service';
 import { CreateLegalDocumentDto, UpdateLegalDocumentDto } from './dto/legal-document.dto';
 import { CreateDocumentVersionDto } from './dto/document-version.dto';
 import { RecordAcceptanceDto } from './dto/acceptance-record.dto';
 import { RegionalDocumentQueryDto } from './dto/regional-document.dto';
 
+@ApiTags('legal')
 @Controller('legal')
 export class LegalController {
   constructor(private readonly documentManager: DocumentManagerService) {}

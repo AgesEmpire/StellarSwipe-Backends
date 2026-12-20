@@ -10,7 +10,6 @@ import {
   QueueHealthIndicator,
   KafkaHealthIndicator,
   DatabasePoolHealthIndicator,
-  MigrationHealthIndicator,
   TransactionReadinessIndicator,
 } from './indicators';
 import { StellarConfigService } from '../config/stellar.service';
@@ -44,7 +43,6 @@ import { DatabaseOptimizationModule } from '../database/database.module';
     QueueHealthIndicator,
     KafkaHealthIndicator,
     DatabasePoolHealthIndicator,
-    MigrationHealthIndicator,
     TransactionReadinessIndicator,
     HealthSummaryService,
     SyntheticMonitoringService,
@@ -58,7 +56,6 @@ import { DatabaseOptimizationModule } from '../database/database.module';
     QueueHealthIndicator,
     KafkaHealthIndicator,
     DatabasePoolHealthIndicator,
-    MigrationHealthIndicator,
     TransactionReadinessIndicator,
     HealthSummaryService,
     SyntheticMonitoringService,

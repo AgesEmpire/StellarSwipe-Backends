@@ -31,8 +31,12 @@ import { TransactionAttemptService } from './reconciliation/transaction-attempt.
 import { FeeBumpModule } from './fee-bump/fee-bump.module';
 import { ClaimableBalanceModule } from './claimable-balance/claimable-balance.module';
 import { SponsoredReservesModule } from './sponsored-reserves/sponsored-reserves.module';
+import { SorobanSimulationModule } from './soroban/soroban-simulation.module';
 import { HorizonExceptionFilter } from './errors/horizon-error.filter';
 import { HttpRetryModule } from '../http/http.module';
+import { StellarRpcCircuitService } from './rpc-circuit/stellar-rpc-circuit.service';
+import { TrustlineEligibilityService } from './trustlines/eligibility/trustline-eligibility.service';
+import { TrustlineEligibilityController } from './trustlines/eligibility/trustline-eligibility.controller';
 
 @Module({
   imports: [
@@ -50,9 +54,10 @@ import { HttpRetryModule } from '../http/http.module';
     FeeBumpModule,
     ClaimableBalanceModule,
     SponsoredReservesModule,
+    SorobanSimulationModule,
     HttpRetryModule,
   ],
-  controllers: [TrustlineController, HorizonStreamController],
+  controllers: [TrustlineController, TrustlineEligibilityController, HorizonStreamController],
   providers: [
     StellarConfigService,
     ReserveCalculatorService,
@@ -62,7 +67,9 @@ import { HttpRetryModule } from '../http/http.module';
     HorizonStreamService,
     EventProcessorService,
     StellarIntegrationService,
+    StellarRpcCircuitService,
     StellarProviderService,
+    TrustlineEligibilityService,
     HorizonEndpointSelectorService,
     WalletBalanceSyncJob,
     OnChainSyncService,
@@ -82,6 +89,8 @@ import { HttpRetryModule } from '../http/http.module';
     EventProcessorService,
     StellarIntegrationService,
     StellarProviderService,
+    StellarRpcCircuitService,
+    TrustlineEligibilityService,
     HorizonEndpointSelectorService,
     WalletBalanceSyncJob,
     OnChainSyncService,

@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 
 import { RevenueShareService } from './revenue-share/revenue-share.service';
 import { TierManagerService } from './revenue-share/tier-manager.service';
@@ -25,40 +26,59 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 // ─── Request types (inline – avoids extra dto files) ───────────────────────
 
 class CalculateRevenueShareDto {
+  @ApiProperty()
   baseRevenue!: string;
+  @ApiPropertyOptional()
   includeBonus?: boolean;
 }
 
 class ProcessPayoutDto {
+  @ApiProperty()
   baseRevenue!: string;
+  @ApiPropertyOptional()
   includeBonus?: boolean;
+  @ApiPropertyOptional()
   periodYear?: number;
+  @ApiPropertyOptional()
   periodMonth?: number;
 }
 
 class AwardBonusDto {
+  @ApiProperty()
   bonusAmountUsdc!: string;
+  @ApiProperty({ enum: BonusType })
   bonusType!: BonusType;
+  @ApiPropertyOptional()
   reason?: string;
 }
 
 class ConfirmPayoutDto {
+  @ApiProperty()
   stellarTxHash!: string;
 }
 
 class FailPayoutDto {
+  @ApiProperty()
   reason!: string;
 }
 
 class UpdateTierConfigDto {
+  @ApiPropertyOptional()
   revenueSharePercentage?: string;
+  @ApiPropertyOptional()
   minWinRate?: string;
+  @ApiPropertyOptional()
   minSignals?: number;
+  @ApiPropertyOptional()
   minCopiers?: number;
+  @ApiPropertyOptional()
   performanceBonusUsdc?: string;
+  @ApiPropertyOptional()
   monthlyRetentionBonusUsdc?: string;
+  @ApiPropertyOptional()
   isActive?: boolean;
   /** Version last read by the caller; a mismatch returns a 409 conflict. */
+  @ApiPropertyOptional()
   expectedVersion?: number;
 }
 
@@ -66,6 +86,7 @@ class UpdateTierConfigDto {
 // Controller
 // ─────────────────────────────────────────────────────────────────────────────
 
+@ApiTags('providers')
 @Controller('providers')
 export class ProvidersController {
   constructor(
@@ -322,6 +343,7 @@ export class ProvidersController {
   // ── Mute / Unmute ──────────────────────────────────────────────────────────
 
   @Post(':id/mute')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async muteProvider(
@@ -332,6 +354,7 @@ export class ProvidersController {
   }
 
   @Post(':id/unmute')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async unmuteProvider(
@@ -342,6 +365,7 @@ export class ProvidersController {
   }
 
   @Get(':id/mute-status')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   async getMuteStatus(
     @Param('id', ParseUUIDPipe) providerId: string,

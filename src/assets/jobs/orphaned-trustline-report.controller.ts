@@ -1,8 +1,11 @@
 import { Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { OrphanedTrustlineScanJob } from './orphaned-trustline-scan.job';
 
+@ApiTags('admin')
 @Controller('admin/trustlines/orphaned')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class OrphanedTrustlineReportController {
   constructor(private readonly scanJob: OrphanedTrustlineScanJob) {}
