@@ -56,6 +56,44 @@ export class ContestTradeEvent {
   createdAt!: Date;
 }
 
+/**
+ * Immutable, versioned snapshot of finalized contest standings (#1523).
+ * Re-finalization appends a new version instead of overwriting prior ones.
+ */
+@Entity('contest_standings_snapshots')
+@Index(['contestId', 'version'], { unique: true })
+export class ContestStandingsSnapshot {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'contest_id', type: 'uuid' })
+  contestId!: string;
+
+  /** 1-based, monotonically increasing per contest. */
+  @Column({ type: 'int' })
+  version!: number;
+
+  /** Version of the scoring rules used to compute this snapshot. */
+  @Column({ name: 'scoring_rule_version', type: 'varchar', length: 64 })
+  scoringRuleVersion!: string;
+
+  /** Instant results were finalized; ingestion cutoff for late events. */
+  @Column({ name: 'cutoff_at', type: 'timestamp with time zone' })
+  cutoffAt!: Date;
+
+  @Column({ type: 'jsonb' })
+  standings!: Record<string, unknown>[];
+
+  @Column({ name: 'winners', type: 'jsonb' })
+  winners!: string[];
+
+  @Column({ name: 'prizes', type: 'jsonb' })
+  prizes!: Record<string, string>;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })
+  createdAt!: Date;
+}
+
 /** Audit record of an authorized change to published contest results. */
 @Entity('contest_result_corrections')
 @Index(['contestId', 'toRevision'], { unique: true })

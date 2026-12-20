@@ -12,6 +12,7 @@ import { Contest, ContestStatus } from './entities/contest.entity';
 import {
   ContestEventDisposition,
   ContestResultCorrection,
+  ContestStandingsSnapshot,
   ContestTradeEvent,
 } from './entities/contest-trade-event.entity';
 import { classifyContestEvent, DEFAULT_INGESTION_GRACE_MS } from './contest-event-cutoff.policy';
@@ -40,6 +41,17 @@ export interface CorrectionActor {
 
 export const CONTEST_CORRECTION_PERMISSION = 'contests:admin';
 
+/** Version of the scoring rules applied when finalizing standings (#1523). */
+export const CONTEST_SCORING_RULE_VERSION = 'v1';
+
+export interface StandingsSnapshotInput {
+  standings: Record<string, unknown>[];
+  winners: string[];
+  prizes: Record<string, string>;
+  scoringRuleVersion?: string;
+  cutoffAt?: Date;
+}
+
 /**
  * Guards published contest results against late / replayed trade events and
  * provides the explicit, audited correction workflow (#1524).
@@ -55,6 +67,8 @@ export class ContestResultIntegrityService {
     private readonly events: Repository<ContestTradeEvent>,
     @InjectRepository(ContestResultCorrection)
     private readonly corrections: Repository<ContestResultCorrection>,
+    @InjectRepository(ContestStandingsSnapshot)
+    private readonly snapshots: Repository<ContestStandingsSnapshot>,
   ) {}
 
   private async loadContest(contestId: string): Promise<Contest> {
@@ -154,6 +168,72 @@ export class ContestResultIntegrityService {
       scores: { ...(contest.publishedScores ?? {}) },
       finalizedAt: contest.finalizedAt ?? null,
     };
+  }
+
+  /**
+   * Appends a new immutable standings snapshot version for a finalized contest
+   * (#1523). Re-finalization creates a new version; earlier versions are kept.
+   */
+  async recordStandingsSnapshot(
+    contestId: string,
+    input: StandingsSnapshotInput,
+    now: Date = new Date(),
+  ): Promise<ContestStandingsSnapshot> {
+    const contest = await this.loadContest(contestId);
+    if (contest.status !== ContestStatus.FINALIZED) {
+      throw new BadRequestException('Contest must be finalized before snapshotting standings');
+    }
+    const latest = await this.snapshots.findOne({
+      where: { contestId },
+      order: { version: 'DESC' },
+    });
+    const version = (latest?.version ?? 0) + 1;
+    const snapshot = this.snapshots.create({
+      contestId,
+      version,
+      scoringRuleVersion: input.scoringRuleVersion ?? CONTEST_SCORING_RULE_VERSION,
+      cutoffAt: input.cutoffAt ?? contest.finalizedAt ?? now,
+      standings: input.standings,
+      winners: input.winners,
+      prizes: input.prizes,
+    });
+    try {
+      return await this.snapshots.save(snapshot);
+    } catch {
+      throw new ConflictException('Standings snapshot was written concurrently; retry');
+    }
+  }
+
+  /** Latest standings snapshot, or null if the contest was never finalized. */
+  async getLatestStandingsSnapshot(
+    contestId: string,
+  ): Promise<ContestStandingsSnapshot | null> {
+    await this.loadContest(contestId);
+    return this.snapshots.findOne({
+      where: { contestId },
+      order: { version: 'DESC' },
+    });
+  }
+
+  /** All snapshot versions for a contest, oldest first. */
+  async listStandingsSnapshots(contestId: string): Promise<ContestStandingsSnapshot[]> {
+    await this.loadContest(contestId);
+    return this.snapshots.find({
+      where: { contestId },
+      order: { version: 'ASC' },
+    });
+  }
+
+  /** Stable read of a specific snapshot version. */
+  async getStandingsSnapshot(
+    contestId: string,
+    version: number,
+  ): Promise<ContestStandingsSnapshot> {
+    const snapshot = await this.snapshots.findOne({ where: { contestId, version } });
+    if (!snapshot) {
+      throw new NotFoundException(`Standings snapshot v${version} not found for contest ${contestId}`);
+    }
+    return snapshot;
   }
 
   async listPendingCorrections(contestId: string): Promise<ContestTradeEvent[]> {

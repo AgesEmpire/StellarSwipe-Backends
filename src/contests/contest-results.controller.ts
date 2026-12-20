@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Req,
@@ -46,6 +47,27 @@ export class ContestResultsController {
   @ApiOperation({ summary: 'Published contest results with revision number' })
   getResults(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.integrity.getPublishedResults(id);
+  }
+
+  @Get('standings')
+  @ApiOperation({ summary: 'Latest versioned standings snapshot' })
+  getLatestStandings(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.integrity.getLatestStandingsSnapshot(id);
+  }
+
+  @Get('standings/versions')
+  @ApiOperation({ summary: 'All standings snapshot versions, oldest first' })
+  listStandingsVersions(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.integrity.listStandingsSnapshots(id);
+  }
+
+  @Get('standings/:version')
+  @ApiOperation({ summary: 'Stable read of a specific standings snapshot version' })
+  getStandingsVersion(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('version', ParseIntPipe) version: number,
+  ) {
+    return this.integrity.getStandingsSnapshot(id, version);
   }
 
   @Get('pending-corrections')
