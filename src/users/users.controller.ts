@@ -8,10 +8,18 @@ import {
     Param,
     Patch,
     Post,
+    Request,
+    UploadedFile,
+    UseGuards,
+    UseInterceptors,
     UsePipes,
     ValidationPipe,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AvatarFile, AvatarService, MAX_AVATAR_SIZE_BYTES } from './avatar/avatar.service';
+import { AvatarSizeLimitInterceptor } from './avatar/avatar-size-limit.interceptor';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
@@ -22,7 +30,10 @@ import { UserPreference } from './entities/user-preference.entity';
 @Controller('users')
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class UsersController {
-    constructor(private readonly usersService: UsersService) { }
+    constructor(
+        private readonly usersService: UsersService,
+        private readonly avatarService: AvatarService,
+    ) { }
 
     /**
      * Create a new user with wallet address
@@ -32,6 +43,36 @@ export class UsersController {
     @HttpCode(HttpStatus.CREATED)
     async createUser(@Body() createUserDto: CreateUserDto): Promise<User> {
         return this.usersService.createUser(createUserDto);
+    }
+
+    /**
+     * Upload an avatar image for the authenticated user
+     */
+    @Post('me/avatar')
+    @HttpCode(HttpStatus.OK)
+    @UseGuards(JwtAuthGuard)
+    @UseInterceptors(
+        // Must stay first: it wraps FileInterceptor to turn its 413 into a 400.
+        AvatarSizeLimitInterceptor,
+        FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_SIZE_BYTES, files: 1 } }),
+    )
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Upload an avatar image (JPEG or PNG, max 5MB)' })
+    @ApiConsumes('multipart/form-data')
+    @ApiBody({
+        schema: {
+            type: 'object',
+            required: ['file'],
+            properties: { file: { type: 'string', format: 'binary' } },
+        },
+    })
+    @ApiResponse({ status: 200, description: 'Avatar stored; returns the new avatarUrl' })
+    @ApiResponse({ status: 400, description: 'Missing file, unsupported type or file too large' })
+    async uploadAvatar(
+        @UploadedFile() file: AvatarFile,
+        @Request() req: { user: { id: string } },
+    ): Promise<{ avatarUrl: string }> {
+        return this.avatarService.upload(req.user.id, file);
     }
 
     /**

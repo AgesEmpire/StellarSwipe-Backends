@@ -1,7 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
 import { AppModule } from './app.module';
+import { LOCAL_UPLOADS_DIR } from './storage/local-storage.provider';
+import { AVATAR_KEY_PREFIX } from './users/avatar/avatar.service';
 import { setupSwagger } from './config/swagger.config';
 
 const PROTECTED_HEADERS = ['authorization', 'host', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'];
@@ -401,7 +405,7 @@ function expandIpv6(address: string): number[] | null {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(ConfigService);
 
   validateStellarNetworkConfig(configService);
@@ -418,6 +422,13 @@ async function bootstrap() {
   if (trustedProxies.length > 0) {
     const expressInstance = app.getHttpAdapter().getInstance();
     expressInstance.set('trust proxy', trustedProxies);
+  }
+
+  if (!configService.get<string>('S3_BUCKET')) {
+    // Local storage only: expose avatars, never the rest of the uploads directory.
+    app.useStaticAssets(join(LOCAL_UPLOADS_DIR, AVATAR_KEY_PREFIX), {
+      prefix: `/uploads/${AVATAR_KEY_PREFIX}/`,
+    });
   }
 
   app.useGlobalPipes(
