@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters';
 
 const PROTECTED_HEADERS = ['authorization', 'host', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'];
 
@@ -424,6 +425,10 @@ async function bootstrap() {
       transform: true,
     }),
   );
+
+  // Registered here rather than as an APP_FILTER so it takes precedence over
+  // filters provided by individual modules.
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   if (docsEnabled) {
     // Swagger setup is configured elsewhere when docs are explicitly enabled.

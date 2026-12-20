@@ -30,13 +30,13 @@ export class NotificationController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get in-app notifications for the current user' })
+  @ApiOperation({ summary: 'Get unread notifications for the current user' })
   async getNotifications(
     @Request() req: any,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
   ) {
-    return this.notificationService.findForUser(req.user.id, page, limit);
+    return this.notificationService.findUnreadForUser(req.user.id, page, limit);
   }
 
   @Post('send')

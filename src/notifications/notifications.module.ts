@@ -29,6 +29,7 @@ import { I18nModule } from '../i18n/i18n.module';
 import { NotificationProviderReceipt } from './entities/notification-provider-receipt.entity';
 import { NotificationReceiptService } from './receipts/notification-receipt.service';
 import { NotificationReceiptController } from './receipts/notification-receipt.controller';
+import { MatchMessageListener } from './listeners/match-message.listener';
 
 @Module({
   imports: [
@@ -40,7 +41,7 @@ import { NotificationReceiptController } from './receipts/notification-receipt.c
     I18nModule,
   ],
   controllers: [NotificationController, PreferencesController, PreferenceController, NotificationTcpController, ConsentController],
-  providers: [NotificationService, NotificationsService, PreferencesService, NotificationPreferencesService, NotificationProcessor, NotificationTemplateService, ConsentService, DigestService, NotificationRetryService],
+  providers: [NotificationService, NotificationsService, PreferencesService, NotificationPreferencesService, NotificationProcessor, NotificationTemplateService, ConsentService, DigestService, NotificationRetryService, MatchMessageListener],
   exports: [NotificationService, NotificationsService, PreferencesService, NotificationPreferencesService, NotificationTemplateService, ConsentService, DigestService],
 })
 export class NotificationsModule implements OnModuleInit {

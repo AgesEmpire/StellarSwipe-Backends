@@ -14,6 +14,8 @@ import { SessionManagerService } from '../../auth/session/session-manager.servic
 
 export interface WsAuthenticatedUser extends JwtPayload {
   sub: string;
+  /** Present only on scoped (API key) credentials; session JWTs carry none. */
+  scopes?: string[];
 }
 
 /**

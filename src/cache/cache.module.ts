@@ -93,6 +93,7 @@ import { Signal } from '../signals/entities/signal.entity';
     SignalFeedCacheService,
     TradeHistoryCacheService,
     CacheOwnershipRegistry,
+    NestCacheModule,
   ],
 })
 export class CacheModule {}
