@@ -93,7 +93,11 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const userId: string =
       request?.user?.id ?? request?.user?.walletAddress ?? 'anonymous';
     const tenantId = request?.user?.tenantId ?? getCurrentTenantIdOrNull() ?? 'no-tenant';
-    const cacheKey = `${tenantId}:${method}:${route}:${userId}:${key}`;
+    // Scope keys to the authenticated wallet so the same key value used by two
+    // different wallets can never replay or conflict across wallet boundaries.
+    const wallet: string =
+      request?.user?.walletAddress ?? request?.user?.wallet ?? 'anonymous';
+    const cacheKey = `${tenantId}:${method}:${route}:${userId}:${wallet}:${key}`;
     const bodyHash = hashBody(request?.body);
 
     return from(this.resolve(cacheKey, bodyHash, next));
