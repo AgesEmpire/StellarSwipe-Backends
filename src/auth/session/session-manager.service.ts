@@ -63,7 +63,8 @@ export class SessionManagerService {
 
   /**
    * Issue an access + refresh token pair and persist the session.
-   * The refresh token is stored encrypted at rest.
+   * The refresh token is stored encrypted at rest. `metadata.email`, when
+   * present, becomes the access token's `email` claim and survives rotation.
    */
   async issueTokens(
     userId: string,
@@ -75,7 +76,7 @@ export class SessionManagerService {
     const refreshToken = crypto.randomBytes(40).toString('hex');
 
     const accessToken = this.jwtService.sign(
-      { sub: userId, sid: sessionId },
+      { sub: userId, userId, email: metadata?.email, sid: sessionId },
       { expiresIn: this.sessionTTL },
     );
 

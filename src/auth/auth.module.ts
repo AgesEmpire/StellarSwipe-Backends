@@ -52,6 +52,8 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
         secret: configService.get<string>('jwt.secret'),
         signOptions: {
           expiresIn: configService.get('jwt.expiresIn'),
+          issuer: configService.get<string>('jwt.issuer'),
+          audience: configService.get<string>('jwt.audience'),
         },
       }),
     }),

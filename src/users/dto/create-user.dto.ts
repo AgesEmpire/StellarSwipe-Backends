@@ -4,7 +4,6 @@ import {
   IsOptional,
   IsEmail,
   Length,
-  MinLength,
 } from 'class-validator';
 import { SanitizeString } from '../../common/sanitizers/input.sanitizer';
 import { IsStellarPublicKey } from '../../common/decorators/validation.decorator';
@@ -24,11 +23,6 @@ export class CreateUserDto {
   @IsOptional()
   @IsEmail({}, { message: 'email must be a valid email address' })
   email?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(8)
-  password?: string;
 
   @IsOptional()
   @IsString()
