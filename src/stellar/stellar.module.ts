@@ -31,6 +31,7 @@ import { TransactionAttemptService } from './reconciliation/transaction-attempt.
 import { FeeBumpModule } from './fee-bump/fee-bump.module';
 import { ClaimableBalanceModule } from './claimable-balance/claimable-balance.module';
 import { SponsoredReservesModule } from './sponsored-reserves/sponsored-reserves.module';
+import { SorobanSimulationModule } from './soroban/soroban-simulation.module';
 import { HorizonExceptionFilter } from './errors/horizon-error.filter';
 import { HttpRetryModule } from '../http/http.module';
 
@@ -50,6 +51,7 @@ import { HttpRetryModule } from '../http/http.module';
     FeeBumpModule,
     ClaimableBalanceModule,
     SponsoredReservesModule,
+    SorobanSimulationModule,
     HttpRetryModule,
   ],
   controllers: [TrustlineController, HorizonStreamController],
