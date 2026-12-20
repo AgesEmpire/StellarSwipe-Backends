@@ -10,6 +10,8 @@ import Redis from 'ioredis';
 @Injectable()
 export class RedisHealthIndicator extends HealthIndicator {
   private redis: Redis;
+  /** Probe shared by overlapping checks: they all use the one connection. */
+  private pendingProbe?: Promise<{ pong: string; version: string }>;
 
   constructor(private configService: ConfigService) {
     super();
@@ -26,15 +28,11 @@ export class RedisHealthIndicator extends HealthIndicator {
     const startTime = Date.now();
 
     try {
-      await this.redis.connect();
-      const pong = await this.redis.ping();
+      this.pendingProbe ??= this.probe().finally(() => {
+        this.pendingProbe = undefined;
+      });
+      const { pong, version } = await this.pendingProbe;
       const latency = Date.now() - startTime;
-
-      const info = await this.redis.info('server');
-      const versionMatch = info.match(/redis_version:(\S+)/);
-      const version = versionMatch ? versionMatch[1] : 'unknown';
-
-      await this.redis.disconnect();
 
       return this.getStatus(key, true, {
         status: pong === 'PONG' ? 'connected' : 'degraded',
@@ -46,12 +44,6 @@ export class RedisHealthIndicator extends HealthIndicator {
       const errorMessage =
         error instanceof Error ? error.message : 'Unknown error';
 
-      try {
-        await this.redis.disconnect();
-      } catch {
-        // Ignore disconnect errors
-      }
-
       throw new HealthCheckError(
         'Redis check failed',
         this.getStatus(key, false, {
@@ -60,6 +52,22 @@ export class RedisHealthIndicator extends HealthIndicator {
           latency: `${latency}ms`,
         }),
       );
+    }
+  }
+
+  private async probe(): Promise<{ pong: string; version: string }> {
+    try {
+      await this.redis.connect();
+      const pong = await this.redis.ping();
+      const info = await this.redis.info('server');
+      const versionMatch = info.match(/redis_version:(\S+)/);
+      return { pong, version: versionMatch ? versionMatch[1] : 'unknown' };
+    } finally {
+      try {
+        await this.redis.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
     }
   }
 }

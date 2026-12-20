@@ -27,7 +27,7 @@
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
     "admin": "node bin/stellar-admin",
-    "export:openapi": "ts-node -r tsconfig-paths/register scripts/generate-openapi.ts",
+    "export:openapi": "nest build && ts-node -r tsconfig-paths/register scripts/generate-openapi.ts",
     "openapi:generate": "npm run export:openapi",
     "openapi:check": "ts-node -r tsconfig-paths/register scripts/check-openapi-drift.ts",
     "validate:deprecation-sunset": "ts-node -r tsconfig-paths/register scripts/validate-deprecation-sunset.ts",

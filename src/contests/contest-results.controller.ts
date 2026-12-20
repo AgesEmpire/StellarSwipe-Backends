@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayMinSize, IsArray, IsInt, IsOptional, IsString, Min, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../authorization/guards/permissions.guard';
@@ -22,15 +22,18 @@ import {
 } from './contest-result-integrity.service';
 
 export class ApplyContestCorrectionDto {
+  @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayMinSize(1)
   @IsString({ each: true })
   eventIds!: string[];
 
+  @ApiProperty()
   @IsString()
   @MinLength(3)
   reason!: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
   @Min(1)

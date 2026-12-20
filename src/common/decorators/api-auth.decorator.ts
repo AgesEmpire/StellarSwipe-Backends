@@ -63,7 +63,7 @@ export function ApiAuth(options: ApiAuthOptions = {}): MethodDecorator & ClassDe
 
   if (scopes.length > 0) {
     decorators.push(
-      ApiSecurity('scopes', scopes),
+      ApiSecurity('oauth2', scopes),
       ApiForbiddenResponse({
         description: `Requires one of the following permission scopes: ${scopes.join(', ')}.`,
       }),

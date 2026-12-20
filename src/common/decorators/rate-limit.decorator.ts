@@ -20,7 +20,20 @@ export interface RateLimitConfig {
   accountWindow?: number; // per-account window in seconds (overrides tier default)
   walletLimit?: number;   // per-wallet limit (overrides tier default)
   walletWindow?: number;  // per-wallet window in seconds (overrides tier default)
+  bypass?: boolean;       // skip RateLimitGuard entirely for this route
 }
 
 export const RateLimit = (config: RateLimitConfig) =>
   SetMetadata(RATE_LIMIT_KEY, config);
+
+/**
+ * Per-minute @nestjs/throttler override for authentication controllers.
+ *
+ * Applied with `@Throttle(AUTH_THROTTLE)`. Tighter than the global default
+ * (RATE_LIMIT_MAX per RATE_LIMIT_TTL, see RateLimitModule) to slow down
+ * brute-force attempts on login, registration and token refresh. Individual
+ * routes may be stricter still through `@RateLimit()`.
+ */
+export const AUTH_THROTTLE = {
+  default: { limit: 10, ttl: 60_000 },
+};

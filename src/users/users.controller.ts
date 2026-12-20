@@ -11,12 +11,14 @@ import {
     UsePipes,
     ValidationPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
 import { User } from './entities/user.entity';
 import { UserPreference } from './entities/user-preference.entity';
 
+@ApiTags('users')
 @Controller('users')
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class UsersController {

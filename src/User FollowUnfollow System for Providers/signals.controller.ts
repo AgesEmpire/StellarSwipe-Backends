@@ -6,6 +6,7 @@ import {
   ParseBoolPipe,
   Optional,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { Request } from 'express';
@@ -14,6 +15,7 @@ import { FollowerService } from '../providers/services/follower.service';
 // Minimal Signal entity reference – replace with your actual entity
 import { Signal } from './signal.entity';
 
+@ApiTags('signals')
 @Controller('signals')
 export class SignalsController {
   constructor(

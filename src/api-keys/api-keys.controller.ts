@@ -9,6 +9,7 @@ import {
   Request,
   ForbiddenException,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ApiKeysService } from './api-keys.service';
 import {
@@ -25,6 +26,7 @@ import { AuditAction } from '../audit-log/entities/audit-log.entity';
 import { ExternalIntegrationThrottlerGuard } from '../common/guards/external-integration-throttler.guard';
 import { getCurrentTenantIdOrNull } from '../tenancy/tenant-context';
 
+@ApiTags('api-keys')
 @Controller('api-keys')
 @UseGuards(ExternalIntegrationThrottlerGuard)
 @Throttle({ default: { limit: 30, ttl: 60000 } })

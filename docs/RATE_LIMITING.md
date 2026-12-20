@@ -12,6 +12,20 @@ Authentication (`/auth/*`), payment (`/payments/*`), and trading (`/trades/*`) r
 the highest-value targets for credential stuffing, payment fraud, and order-flooding — have
 explicit per-route limits in addition to the global default.
 
+## Global throttler
+
+`ThrottlerGuard` from `@nestjs/throttler` runs before `RateLimitGuard` on every route. It
+counts requests per client IP and route, and returns `429` with `Retry-After` when exceeded.
+
+| Scope | Limit | Configured by |
+|-------|-------|---------------|
+| All routes | 100 per 60 sec | `RATE_LIMIT_MAX`, `RATE_LIMIT_TTL` (seconds) |
+| Auth controllers (`/auth/*`) | 10 per 60 sec | `@Throttle(AUTH_THROTTLE)` |
+| `GET /health` | none | `@SkipThrottle()` and `@RateLimit({ bypass: true })` |
+
+Both guards are registered once, in `RateLimitModule`. Counters of the throttler are kept in
+memory per instance; `RateLimitGuard` uses the shared cache.
+
 ## Tiers
 
 | Tier | Identifier | Default limit | Default window | Typical use |

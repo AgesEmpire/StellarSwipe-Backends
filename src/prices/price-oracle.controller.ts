@@ -1,8 +1,10 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { PriceOracleService } from './price-oracle.service';
 import { GetPriceDto } from './dto/get-price.dto';
 import { CircuitBreakerService } from '../http/circuit-breaker.service';
 
+@ApiTags('prices')
 @Controller('prices')
 export class PriceOracleController {
   constructor(

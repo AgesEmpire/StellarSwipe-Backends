@@ -12,6 +12,7 @@ import {
   RawBodyRequest,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ZapierService } from './zapier.service';
 import { MakeService } from './make.service';
@@ -30,6 +31,7 @@ import { getPortfolioAction } from './actions/get-portfolio.action';
 import { formatActionResponse } from './utils/payload-formatter';
 import { WebhookVerifierService } from '../webhooks/webhook-verifier.service';
 
+@ApiTags('automation')
 @Controller('api/v1/automation')
 export class AutomationController {
   constructor(

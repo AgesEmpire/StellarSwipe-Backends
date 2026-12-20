@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ExportsService } from './exports.service';
 import { InitiateExportDto } from './dto/initiate-export.dto';
@@ -22,7 +23,9 @@ import { AuditAction } from '../audit-log/entities/audit-log.entity';
 import { ExportType } from './entities/bulk-export.entity';
 import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@ApiTags('exports')
 @Controller('exports')
 export class ExportsController {
   constructor(

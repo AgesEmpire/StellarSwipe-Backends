@@ -1,10 +1,12 @@
 import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentManagerService } from './content-manager.service';
 import { CreateContentDto } from './dto/create-content.dto';
 import { TranslateContentDto } from './dto/translate-content.dto';
 import { PublishContentDto } from './dto/publish-content.dto';
 import { ContentQueryDto } from './dto/content-query.dto';
 
+@ApiTags('cms')
 @Controller('cms')
 export class CmsController {
   constructor(private readonly contentManager: ContentManagerService) {}

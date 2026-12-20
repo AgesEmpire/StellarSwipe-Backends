@@ -1,6 +1,7 @@
 
 import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { SessionManagerService } from './session/session-manager.service';
 import { AuthChallengeDto } from './dto/auth-challenge.dto';
@@ -10,7 +11,7 @@ import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { UnlockAccountDto } from './dto/unlock-account.dto';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
 import { AuditAction } from '../audit-log/entities/audit-log.entity';
-import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
+import { AUTH_THROTTLE, RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from '../authorization/guards/roles.guard';
 import { Roles } from '../authorization/decorators/roles.decorator';
@@ -36,6 +37,7 @@ const RECOVERY_ACK = {
 @ApiTags('auth')
 @RejectDuplicateJsonKeys()
 @Controller('auth')
+@Throttle(AUTH_THROTTLE)
 export class AuthController {
     constructor(
         private readonly authService: AuthService,
@@ -123,7 +125,7 @@ export class AuthController {
     @ApiOperation({ summary: 'Rotate a refresh token and issue a new access/refresh token pair' })
     @ApiResponse({ status: 200, description: 'New token pair issued; the presented refresh token is now invalid' })
     @ApiResponse({ status: 401, description: 'Invalid, expired, revoked, or already-rotated refresh token' })
-    @RateLimit({ tier: RateLimitTier.AUTH, limit: 20, window: 60 })
+    @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60 })
     async refresh(@Body('refreshToken') refreshToken: string, @Req() req: Request) {
         return this.sessionManager.rotateRefreshToken(refreshToken, req);
     }
