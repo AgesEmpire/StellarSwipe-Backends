@@ -9,6 +9,48 @@ export enum RebalancingStatus {
   COMPLETED = 'completed',
   FAILED = 'failed',
   SKIPPED = 'skipped', // drift below threshold
+  REJECTED = 'rejected', // violates Stellar minimum reserve requirements
+}
+
+/** Per-asset reserve impact of a proposed operation set */
+export class ReserveImpactDto {
+  assetCode!: string;
+  /** Reserve requirement in XLM before the operation set */
+  requiredBeforeXlm!: number;
+  /** Reserve requirement in XLM after the operation set */
+  requiredAfterXlm!: number;
+  /** Net change in required reserve (positive = more reserve locked) */
+  deltaXlm!: number;
+  /** Balance available in XLM after the operation set */
+  availableAfterXlm!: number;
+  /** True when the account would fall below its required reserve */
+  violatesReserve!: boolean;
+}
+
+/** Combined Stellar minimum reserve impact of a rebalancing plan */
+export class ReserveImpactSummaryDto {
+  /** Base reserve per entry (Stellar network parameter, in XLM) */
+  baseReserveXlm!: number;
+  /** Number of subentries (trustlines/offers/data) before the plan */
+  subentriesBefore!: number;
+  /** Number of subentries after the plan */
+  subentriesAfter!: number;
+  /** Total required reserve before the plan, in XLM */
+  requiredBeforeXlm!: number;
+  /** Total required reserve after the plan, in XLM */
+  requiredAfterXlm!: number;
+  /** Net change in required reserve, in XLM */
+  deltaXlm!: number;
+  /** XLM balance available after the plan, in XLM */
+  availableAfterXlm!: number;
+  /** True when the plan would leave the account below its required reserve */
+  violatesReserve!: boolean;
+  /** Asset code of the operation that blocks the plan, when violating */
+  blockingAssetCode?: string;
+  /** Human-readable description of the blocking operation */
+  blockingOperation?: string;
+  /** Per-asset breakdown of the reserve impact */
+  perAsset!: ReserveImpactDto[];
 }
 
 /** Current state of a single asset inside the portfolio */
@@ -62,6 +104,9 @@ export class RebalancingPlanDto {
   maxDriftPercent!: number;
 
   status!: RebalancingStatus;
+
+  /** Combined Stellar minimum reserve impact of the proposed operation set */
+  reserveImpact?: ReserveImpactSummaryDto;
 
   /** Set after execution attempt */
   executionResult?: RebalancingExecutionResultDto;
