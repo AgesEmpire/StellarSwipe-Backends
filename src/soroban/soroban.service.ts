@@ -337,6 +337,9 @@ export class SorobanService implements OnModuleInit {
 
   private buildSimulationCacheKey(transaction: Transaction): string {
     const canonicalInputs = {
+      // #1605 — scope simulation cache entries by network as well as
+      // passphrase so cached simulations cannot cross networks.
+      networkScope: this.stellarConfig.networkScope,
       network: this.stellarConfig.networkPassphrase,
       source: transaction.source,
       fee: transaction.fee,
