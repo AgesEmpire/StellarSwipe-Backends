@@ -12,6 +12,7 @@ import { CircuitBreakerService } from '../http/circuit-breaker.service';
 import { CanaryTradeService } from './canary-trade.service';
 import { SorobanCircuitListener } from './soroban-circuit.listener';
 import { DatabasePoolMetricsService } from './metrics/database-pool-metrics.service';
+import { EventLoopLagService } from './metrics/event-loop-lag.service';
 
 @Global()
 @Module({

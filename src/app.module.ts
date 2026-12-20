@@ -127,6 +127,7 @@ import { WatchlistModule } from './watchlist/watchlist.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { TracingModule } from './tracing/tracing.module';
 import { SearchModule } from './search/search.module';
+import { AiAssistantModule } from './ai-assistant/ai-assistant.module';
 import { SupportTicketTimelineModule } from './support/support-ticket-timeline.module';
 import { SwipesModule } from './swipes/swipes.module';
 import { MatchesModule } from './matches/matches.module';
