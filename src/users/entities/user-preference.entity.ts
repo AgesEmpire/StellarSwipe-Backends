@@ -46,6 +46,13 @@ export class UserPreference {
     @Column({ name: 'analytics_opt_in', default: true })
     analyticsOptIn!: boolean;
 
+    /**
+     * Whether the user's achievement progress is exposed on public-facing
+     * responses (leaderboards, public profiles). Defaults to visible.
+     */
+    @Column({ name: 'achievement_progress_public', default: true })
+    achievementProgressPublic!: boolean;
+
     @Column({ default: 'en', length: 10 })
     language!: string;
 
