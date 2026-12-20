@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Trade, TradeSide, TradeStatus } from '../../trades/entities/trade.entity';
+import {
+  DEFAULT_TAX_LOT_DISPOSAL_METHOD,
+  TaxLotDisposalMethod,
+  assertTaxLotDisposalMethod,
+  orderLotsForDisposal,
+} from './tax-lot-selection';
 
 export interface PnlAttribution {
   realizedPnL: number;
@@ -34,6 +40,8 @@ interface PnlLot {
   entryPrice: number;
   entryFeeRemaining: number;
   signalId: string | null;
+  /** Monotonic sequence assigned when the lot was opened. */
+  sequence: number;
 }
 
 @Injectable()
@@ -50,7 +58,12 @@ export class PnlCalculatorService {
     return (entryPrice - currentPrice) * amount - entryFee;
   }
 
-  calculatePortfolioPnl(trades: Trade[], currentPrices: Record<string, number>): PortfolioPnlResult {
+  calculatePortfolioPnl(
+    trades: Trade[],
+    currentPrices: Record<string, number>,
+    disposalMethod: TaxLotDisposalMethod = DEFAULT_TAX_LOT_DISPOSAL_METHOD,
+  ): PortfolioPnlResult {
+    assertTaxLotDisposalMethod(disposalMethod);
     const events = this.buildEventsFromTrades(trades);
     const lotsByAsset = new Map<string, { [TradeSide.BUY]: PnlLot[]; [TradeSide.SELL]: PnlLot[] }>();
     const result: PortfolioPnlResult = {
