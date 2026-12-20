@@ -35,6 +35,23 @@ import { StellarRpcDependency } from '../rpc-circuit/stellar-rpc-circuit.policy'
  * move a caller onto a different Stellar network.
  */
 @Injectable()
+/**
+ * #1593 — Lifecycle state of a submitted Stellar transaction, tracked
+ * independently of the RPC response.
+ */
+export type TrackedSubmissionStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'failed'
+  | 'unresolved';
+
+export interface TrackedSubmissionResult {
+  /** Transaction hash, known before submission and independent of the RPC outcome. */
+  hash: string;
+  status: TrackedSubmissionStatus;
+  errorDetail?: string;
+}
+
 export class StellarProviderService {
   private readonly logger = new Logger(StellarProviderService.name);
   private readonly servers = new Map<string, StellarSdk.Horizon.Server>();
@@ -73,6 +90,92 @@ export class StellarProviderService {
     return this.executeWithFailover('horizon-write', (server) =>
       server.submitTransaction(transaction),
     );
+  }
+
+  /**
+   * #1593 — Submit a signed transaction while tracking its hash and status
+   * independently of the RPC response.
+   *
+   * A timeout or dropped connection does not tell us whether the network
+   * accepted the envelope, so the outcome is classified as:
+   *  - `confirmed`  — Horizon returned a successful submission.
+   *  - `failed`     — Horizon returned a definitive rejection (result codes).
+   *  - `pending`    — the submission was ambiguous (timeout / network error)
+   *                   and the hash is not yet visible on the network.
+   *  - `unresolved` — the submission was ambiguous and the network state could
+   *                   not be determined (Horizon lookup also failed).
+   *
+   * Before any retry that could duplicate the submission, the network state is
+   * queried by hash so an already-accepted transaction is never resubmitted.
+   */
+  async submitTransactionTracked(
+    transaction: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction,
+  ): Promise<TrackedSubmissionResult> {
+    const hash = transaction.hash().toString('hex');
+
+    try {
+      const response = await this.submitTransaction(transaction);
+      if (response.successful === false) {
+        return {
+          hash,
+          status: 'failed',
+          errorDetail: JSON.stringify((response as any).extras?.result_codes),
+        };
+      }
+      return { hash, status: 'confirmed' };
+    } catch (error) {
+      const resultCodes = (error as any)?.response?.data?.extras?.result_codes;
+      if (resultCodes) {
+        // Definitive rejection — the network did not accept the transaction.
+        return {
+          hash,
+          status: 'failed',
+          errorDetail: JSON.stringify(resultCodes),
+        };
+      }
+
+      // Ambiguous outcome (timeout, connection reset, 5xx). Query the network
+      // before reporting anything so a retry cannot duplicate the submission.
+      const networkState = await this.queryTransactionState(hash);
+      if (networkState === 'confirmed' || networkState === 'failed') {
+        return { hash, status: networkState };
+      }
+      if (networkState === 'not_found') {
+        return {
+          hash,
+          status: 'pending',
+          errorDetail: (error as Error).message,
+        };
+      }
+      return {
+        hash,
+        status: 'unresolved',
+        errorDetail: (error as Error).message,
+      };
+    }
+  }
+
+  /**
+   * Query Horizon for the state of a transaction by hash.
+   * Returns `not_found` when Horizon has no record of it, and `unresolved`
+   * when the lookup itself failed (network error / 5xx).
+   */
+  async queryTransactionState(
+    hash: string,
+  ): Promise<'confirmed' | 'failed' | 'not_found' | 'unresolved'> {
+    try {
+      const tx = await this.executeWithFailover('horizon-read', (server) =>
+        server.transactions().transaction(hash).call(),
+      );
+      return (tx as any).successful === false ? 'failed' : 'confirmed';
+    } catch (error) {
+      const status = (error as any)?.response?.status as number | undefined;
+      if (status === 404) return 'not_found';
+      this.logger.warn(
+        `Horizon lookup for tx ${hash} failed (status=${status ?? 'unknown'}): ${(error as Error).message}`,
+      );
+      return 'unresolved';
+    }
   }
 
   /** Expose current circuit states for health checks / metrics endpoints. */
