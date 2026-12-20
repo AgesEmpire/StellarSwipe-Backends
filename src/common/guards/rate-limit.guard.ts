@@ -196,7 +196,7 @@ export class RateLimitGuard implements CanActivate {
     const bypassSecret = this.configService?.get<string>('RATE_LIMIT_BYPASS_SECRET');
     if (
       (bypassSecret && request?.headers?.['x-rate-limit-bypass'] === bypassSecret) ||
-      (config as any)?.bypass
+      config?.bypass
     ) {
       return true;
     }

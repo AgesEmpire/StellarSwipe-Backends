@@ -2,10 +2,13 @@ import { Controller, Get, Req, Res, Post, Body, UseGuards } from '@nestjs/common
 import { JwtService } from '@nestjs/jwt';
 import { TwitterOauthService } from './twitter-oauth.service';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { AUTH_THROTTLE } from '../../common/decorators/rate-limit.decorator';
+import { ApiBody, ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Social Auth')
 @Controller('auth/social')
+@Throttle(AUTH_THROTTLE)
 export class SocialAuthController {
     constructor(
         private readonly twitterService: TwitterOauthService,
@@ -34,7 +37,7 @@ export class SocialAuthController {
 
         const user = await this.twitterService.handleTwitterLogin(mockProfile, 'mock_access_token', 'mock_refresh_token');
 
-        const payload = { sub: user.id };
+        const payload = { sub: user.id, userId: user.id, email: user.email };
         const accessToken = this.jwtService.sign(payload);
 
         // In a real app, you'd redirect to frontend with the token
@@ -45,6 +48,17 @@ export class SocialAuthController {
     @UseGuards(JwtAuthGuard)
     @ApiBearerAuth()
     @ApiOperation({ summary: 'Link a wallet to the social account' })
+    @ApiBody({
+      schema: {
+        type: 'object',
+        required: ['publicKey', 'signature', 'message'],
+        properties: {
+          publicKey: { type: 'string' },
+          signature: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
+    })
     async linkWallet(@Req() req: any, @Body() dto: { publicKey: string; signature: string; message: string }) {
         // Validation logic would call AuthService
         return {

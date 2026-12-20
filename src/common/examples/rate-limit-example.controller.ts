@@ -1,9 +1,11 @@
 import { Controller, Post, Get, Body } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RateLimit, RateLimitTier } from '../decorators/rate-limit.decorator';
 
 /**
  * Example controller demonstrating rate limit usage
  */
+@ApiTags('examples')
 @Controller('examples')
 export class RateLimitExampleController {
   // Public endpoint - 100 req/15min per IP

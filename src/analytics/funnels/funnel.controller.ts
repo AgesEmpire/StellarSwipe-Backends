@@ -7,9 +7,11 @@ import {
   Query,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FunnelTrackerService } from './funnel-tracker.service';
 import { FunnelConfigDto } from './dto/funnel-config.dto';
 
+@ApiTags('analytics')
 @Controller('analytics/funnels')
 export class FunnelController {
   constructor(private readonly funnelTrackerService: FunnelTrackerService) {}

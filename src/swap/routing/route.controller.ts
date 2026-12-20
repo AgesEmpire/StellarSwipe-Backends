@@ -5,10 +5,12 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RouteOptimizerService } from './route-optimizer.service';
 import { SwapRouteRequestDto } from './dto/swap-route-request.dto';
 import { SwapRouteResponseDto } from './dto/swap-route-response.dto';
 
+@ApiTags('swap')
 @Controller('swap/routes')
 export class RouteController {
   constructor(private readonly routeOptimizerService: RouteOptimizerService) {}

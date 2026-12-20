@@ -15,6 +15,7 @@ import {
   HttpStatus,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { WebhooksService } from './webhooks.service';
 import {
@@ -26,7 +27,9 @@ import {
 import { VerifyWebhookEndpointDto } from './dto/verify-webhook-endpoint.dto';
 import { toWebhookResponse } from './dto/webhook-response.dto';
 
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@ApiTags('webhooks')
 @Controller('webhooks')
 export class WebhooksController {
   constructor(private readonly webhooksService: WebhooksService) {}

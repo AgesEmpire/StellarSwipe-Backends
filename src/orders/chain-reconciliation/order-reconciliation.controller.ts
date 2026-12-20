@@ -12,7 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { OPERATOR_ROLES } from '../../authorization/utils/assert-ownership.util';
@@ -20,12 +20,14 @@ import { PendingOrderReconciliationService } from './pending-order-reconciliatio
 import { ReconciliationReviewStatus } from './order-reconciliation.entity';
 
 export class RunReconciliationDto {
+  @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(500)
   limit?: number;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -33,9 +35,11 @@ export class RunReconciliationDto {
 }
 
 export class ResolveReconciliationReviewDto {
+  @ApiProperty({ enum: ['confirm', 'fail', 'dismiss'] })
   @IsIn(['confirm', 'fail', 'dismiss'])
   decision!: 'confirm' | 'fail' | 'dismiss';
 
+  @ApiProperty()
   @IsString()
   @MinLength(3)
   @MaxLength(1000)

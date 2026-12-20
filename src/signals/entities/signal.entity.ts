@@ -138,6 +138,38 @@ export class Signal {
   @Column({ name: 'expires_at', type: 'timestamp with time zone' })
   expiresAt!: Date;
 
+  /**
+   * Server-side validity window in seconds, used to compute `expiresAt`
+   * consistently in UTC (#1598).
+   */
+  @Column({ name: 'validity_window_seconds', type: 'int', nullable: true })
+  validityWindowSeconds!: number | null;
+
+  /**
+   * True once the configured validity window has passed. Computed in UTC so
+   * expiry is timezone-independent.
+   */
+  isExpired(now: Date = new Date()): boolean {
+    if (!this.expiresAt) {
+      return false;
+    }
+    return this.expiresAt.getTime() <= now.getTime();
+  }
+
+  /**
+   * Marks the signal non-actionable when its validity window has elapsed.
+   * Returns true when the signal transitioned to EXPIRED.
+   */
+  expireIfPastValidity(now: Date = new Date()): boolean {
+    if (this.status !== SignalStatus.ACTIVE || !this.isExpired(now)) {
+      return false;
+    }
+    this.status = SignalStatus.EXPIRED;
+    this.outcome = SignalOutcome.EXPIRED;
+    this.closedAt = now;
+    return true;
+  }
+
   @Column({
     name: 'grace_period_ends_at',
     type: 'timestamp with time zone',

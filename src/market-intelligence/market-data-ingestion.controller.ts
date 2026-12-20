@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Param, Logger, BadRequestException } from '@nestjs/common';
 import { MarketDataIngestionService } from '../market-data-ingestion.service';
 import { MarketDataIngestionJob } from '../jobs/market-data-ingestion.job';
-import { ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 /**
  * #533 — Market Data Ingestion Controller
@@ -12,6 +12,7 @@ import { ApiOperation, ApiResponse } from '@nestjs/swagger';
  * - Monitoring ingestion pipeline health
  * - Managing supported asset pairs
  */
+@ApiTags('market-intelligence')
 @Controller('api/v1/market-intelligence/ingestion')
 export class MarketDataIngestionController {
   private readonly logger = new Logger(MarketDataIngestionController.name);

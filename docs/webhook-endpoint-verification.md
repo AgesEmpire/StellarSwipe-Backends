@@ -40,4 +40,4 @@ verified. An unverified webhook cannot be activated.
 `POST /webhooks/:id/verify/resend` issues a fresh token for the pending URL.
 
 Webhooks that existed before this change are treated as verified by the
-`AddWebhookEndpointVerification20260928100000` migration.
+`AddWebhookEndpointVerification1790589600000` migration.

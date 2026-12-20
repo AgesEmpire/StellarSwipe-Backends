@@ -290,6 +290,7 @@ export class WebauthnService {
       ip: req?.ip,
       userAgent: req?.headers?.['user-agent'],
       method: 'webauthn',
+      email: user.email,
     });
   }
 

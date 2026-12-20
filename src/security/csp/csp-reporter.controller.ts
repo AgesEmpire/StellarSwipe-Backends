@@ -1,46 +1,58 @@
 import { Controller, Post, Body, Logger, HttpCode } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsString, IsOptional } from 'class-validator';
 
 class CspViolationDto {
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'document-uri'?: string;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'violated-directive'?: string;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'effective-directive'?: string;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'original-policy'?: string;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'blocked-uri'?: string;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'source-file'?: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   'line-number'?: number;
 
+  @ApiPropertyOptional()
   @IsOptional()
   'column-number'?: number;
 
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   'status-code'?: string;
 }
 
 class CspReportDto {
+  @ApiProperty({ type: () => CspViolationDto })
   'csp-report'!: CspViolationDto;
 }
 
+@ApiTags('csp-report')
 @Controller('csp-report')
 export class CspReporterController {
   private readonly logger = new Logger(CspReporterController.name);

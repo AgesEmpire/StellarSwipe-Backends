@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Req,
@@ -10,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayMinSize, IsArray, IsInt, IsOptional, IsString, Min, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../authorization/guards/permissions.guard';
@@ -21,15 +22,18 @@ import {
 } from './contest-result-integrity.service';
 
 export class ApplyContestCorrectionDto {
+  @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayMinSize(1)
   @IsString({ each: true })
   eventIds!: string[];
 
+  @ApiProperty()
   @IsString()
   @MinLength(3)
   reason!: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -46,6 +50,27 @@ export class ContestResultsController {
   @ApiOperation({ summary: 'Published contest results with revision number' })
   getResults(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.integrity.getPublishedResults(id);
+  }
+
+  @Get('standings')
+  @ApiOperation({ summary: 'Latest versioned standings snapshot' })
+  getLatestStandings(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.integrity.getLatestStandingsSnapshot(id);
+  }
+
+  @Get('standings/versions')
+  @ApiOperation({ summary: 'All standings snapshot versions, oldest first' })
+  listStandingsVersions(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.integrity.listStandingsSnapshots(id);
+  }
+
+  @Get('standings/:version')
+  @ApiOperation({ summary: 'Stable read of a specific standings snapshot version' })
+  getStandingsVersion(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('version', ParseIntPipe) version: number,
+  ) {
+    return this.integrity.getStandingsSnapshot(id, version);
   }
 
   @Get('pending-corrections')

@@ -8,6 +8,7 @@ import {
   BadRequestException,
   Req,
 } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsISO8601, IsObject, IsOptional, IsString, IsUUID } from 'class-validator';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
@@ -22,29 +23,36 @@ import { CorrelationQueryDto } from './dto/correlation-query.dto';
 import { CorrelationMatrixDto } from './dto/correlation-matrix.dto';
 
 class TrackEventDto {
+  @ApiProperty({ enum: UserEventType })
   @IsEnum(UserEventType)
   eventType!: UserEventType;
 
+  @ApiProperty()
   @IsISO8601()
   occurredAt!: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
   userId?: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   sessionId?: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   eventId?: string;
 
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
   @IsOptional()
   @IsObject()
   metadata?: Record<string, unknown>;
 }
 
+@ApiTags('analytics')
 @Controller('analytics')
 export class AnalyticsController {
   constructor(
