@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner, TableColumn } from 'typeorm';
+import { MigrationInterface, QueryRunner, TableColumn, TableIndex } from 'typeorm';
 
 export class AddEntrypointMetadataToFeatureFlags1752700000000 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {

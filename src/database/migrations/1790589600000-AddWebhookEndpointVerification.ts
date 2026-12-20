@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddWebhookEndpointVerification20260928100000 implements MigrationInterface {
-  name = 'AddWebhookEndpointVerification20260928100000';
+export class AddWebhookEndpointVerification1790589600000 implements MigrationInterface {
+  name = 'AddWebhookEndpointVerification1790589600000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     if (!(await queryRunner.hasTable('webhooks'))) return;

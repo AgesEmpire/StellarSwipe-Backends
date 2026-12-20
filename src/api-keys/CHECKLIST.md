@@ -63,7 +63,7 @@
 - [x] `src/api-keys/dto/create-api-key.dto.ts` - Creation DTO
 - [x] `src/api-keys/dto/api-key-usage.dto.ts` - Response DTOs
 - [x] `src/api-keys/decorators/require-scopes.decorator.ts` - Decorator
-- [x] `src/api-keys/migrations/1708720157000-CreateApiKeysTable.ts` - Migration
+- [x] `src/database/migrations/1708720157000-CreateApiKeysTable.ts` - Migration
 - [x] `src/api-keys/examples/example.controller.ts` - Examples
 - [x] `src/api-keys/index.ts` - Module exports
 - [x] `src/api-keys/api-keys.service.spec.ts` - Unit tests

@@ -6,8 +6,8 @@ import { MigrationInterface, QueryRunner, TableColumn } from 'typeorm';
  * grouped into a digest the user controls (enabled/disabled, frequency,
  * time of day) and rendered in their locale.
  */
-export class AddDigestAndLocaleToNotificationPreferences20261018060200 implements MigrationInterface {
-  name = 'AddDigestAndLocaleToNotificationPreferences20261018060200';
+export class AddDigestAndLocaleToNotificationPreferences1792303320000 implements MigrationInterface {
+  name = 'AddDigestAndLocaleToNotificationPreferences1792303320000';
 
   private readonly table = 'user_notification_preferences';
   private readonly columns: TableColumn[] = [

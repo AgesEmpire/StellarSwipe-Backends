@@ -7,8 +7,8 @@ import { MigrationInterface, QueryRunner, Table, TableColumn, TableIndex } from 
  *  - `notification_provider_receipts`, one row per provider event, with a
  *    unique `(provider, event_id)` index so redelivered events are applied once.
  */
-export class CreateNotificationProviderReceipts20261122090000 implements MigrationInterface {
-  name = 'CreateNotificationProviderReceipts20261122090000';
+export class CreateNotificationProviderReceipts1795338000000 implements MigrationInterface {
+  name = 'CreateNotificationProviderReceipts1795338000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.addColumns('notifications', [

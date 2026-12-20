@@ -8,8 +8,8 @@ import { MigrationInterface, QueryRunner, TableColumn, TableIndex } from 'typeor
  *  - `priority` and `digested_at`, used to batch low-priority notifications
  *    into scheduled digests while keeping urgent notifications immediate.
  */
-export class AddEventIdPriorityDigestToNotifications20261018060100 implements MigrationInterface {
-  name = 'AddEventIdPriorityDigestToNotifications20261018060100';
+export class AddEventIdPriorityDigestToNotifications1792303260000 implements MigrationInterface {
+  name = 'AddEventIdPriorityDigestToNotifications1792303260000';
 
   private readonly table = 'notifications';
 

@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - #1614: challenges are persisted so they can be consumed atomically and
  *   swept by a bounded scheduled cleanup once expired
  */
-export class CreateWalletAuthChallenges20261218090000 implements MigrationInterface {
-  name = 'CreateWalletAuthChallenges20261218090000';
+export class CreateWalletAuthChallenges1797584400000 implements MigrationInterface {
+  name = 'CreateWalletAuthChallenges1797584400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

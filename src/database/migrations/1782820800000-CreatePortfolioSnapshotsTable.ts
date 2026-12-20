@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner, Table, TableIndex } from 'typeorm';
 
-export class CreatePortfolioSnapshotsTable20260630120000 implements MigrationInterface {
-  name = 'CreatePortfolioSnapshotsTable20260630120000';
+export class CreatePortfolioSnapshotsTable1782820800000 implements MigrationInterface {
+  name = 'CreatePortfolioSnapshotsTable1782820800000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.createTable(

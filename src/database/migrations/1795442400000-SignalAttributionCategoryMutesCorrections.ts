@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - #1516: signal categories + per-user muted category preferences
  * - #1518: explicit, append-only signal correction events
  */
-export class SignalAttributionCategoryMutesCorrections20261123140000 implements MigrationInterface {
-  name = 'SignalAttributionCategoryMutesCorrections20261123140000';
+export class SignalAttributionCategoryMutesCorrections1795442400000 implements MigrationInterface {
+  name = 'SignalAttributionCategoryMutesCorrections1795442400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // Shared guard that makes audit tables append-only.

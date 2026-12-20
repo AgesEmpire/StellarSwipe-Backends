@@ -6,8 +6,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - #1534: immutable position lifecycle events
  * - #1537: close-all confirmations (idempotent per preview)
  */
-export class OrderRevisionsReconciliationPositionLifecycleCloseAll20261123180000 implements MigrationInterface {
-  name = 'OrderRevisionsReconciliationPositionLifecycleCloseAll20261123180000';
+export class OrderRevisionsReconciliationPositionLifecycleCloseAll1795456800000 implements MigrationInterface {
+  name = 'OrderRevisionsReconciliationPositionLifecycleCloseAll1795456800000';
 
   private static readonly APPEND_ONLY_TABLES = [
     'conditional_order_revisions',
@@ -135,7 +135,7 @@ export class OrderRevisionsReconciliationPositionLifecycleCloseAll20261123180000
         RAISE EXCEPTION '% rows are append-only', TG_TABLE_NAME;
       END;
       $$ LANGUAGE plpgsql`);
-    for (const table of OrderRevisionsReconciliationPositionLifecycleCloseAll20261123180000.APPEND_ONLY_TABLES) {
+    for (const table of OrderRevisionsReconciliationPositionLifecycleCloseAll1795456800000.APPEND_ONLY_TABLES) {
       await queryRunner.query(`DROP TRIGGER IF EXISTS "trg_${table}_append_only" ON "${table}"`);
       await queryRunner.query(`
         CREATE TRIGGER "trg_${table}_append_only" BEFORE UPDATE OR DELETE ON "${table}"

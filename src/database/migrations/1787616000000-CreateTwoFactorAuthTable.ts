@@ -4,8 +4,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * Creates the two_factor_auth table backing TOTP enrollment, verification,
  * and bcrypt-hashed recovery (backup) codes.
  */
-export class CreateTwoFactorAuthTable20260825000000 implements MigrationInterface {
-  name = 'CreateTwoFactorAuthTable20260825000000';
+export class CreateTwoFactorAuthTable1787616000000 implements MigrationInterface {
+  name = 'CreateTwoFactorAuthTable1787616000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

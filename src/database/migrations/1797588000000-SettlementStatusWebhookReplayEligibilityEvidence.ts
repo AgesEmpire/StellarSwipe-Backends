@@ -6,10 +6,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *       webhook_replay_audits.accessBasis
  * #1621 signal_execution_eligibility_records (append-only)
  */
-export class SettlementStatusWebhookReplayEligibilityEvidence20261218100000
+export class SettlementStatusWebhookReplayEligibilityEvidence1797588000000
   implements MigrationInterface
 {
-  name = 'SettlementStatusWebhookReplayEligibilityEvidence20261218100000';
+  name = 'SettlementStatusWebhookReplayEligibilityEvidence1797588000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // ── #1612 ────────────────────────────────────────────────────────────────
