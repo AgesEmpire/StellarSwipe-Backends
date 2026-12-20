@@ -10,11 +10,13 @@ import {
   Query,
   Request,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { CampaignManagerService } from './campaign-manager.service';
 import { CreateCampaignDto, UpdateCampaignDto, CampaignQueryDto } from './dto/create-campaign.dto';
 import { CreateCampaignTargetDto } from './dto/campaign-target.dto';
 import { CampaignMetricsQueryDto } from './dto/campaign-metrics.dto';
 
+@ApiTags('marketing')
 @Controller('marketing/campaigns')
 export class CampaignController {
   constructor(private readonly campaignManager: CampaignManagerService) {}

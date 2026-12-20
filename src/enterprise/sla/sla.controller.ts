@@ -9,13 +9,16 @@ import {
   ParseUUIDPipe,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SlaManagerService } from './sla-manager.service';
 import { SlaConfigDto } from './dto/sla-config.dto';
 import { SlaReportQueryDto } from './dto/sla-report.dto';
 import { SlaTierName } from './interfaces/sla-tier.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 
+@ApiTags('enterprise')
 @Controller('enterprise/sla')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class SlaController {
   constructor(private readonly slaManager: SlaManagerService) {}

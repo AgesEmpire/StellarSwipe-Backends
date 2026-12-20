@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -28,26 +29,37 @@ export enum ExpirationAction {
 }
 
 export class UpdateExpirationPreferenceDto {
+  @ApiPropertyOptional({ enum: ExpirationAction })
   defaultAction?: ExpirationAction;
+  @ApiPropertyOptional()
   gracePeriodMinutes?: number;
+  @ApiPropertyOptional()
   notifyBeforeExpirationMinutes?: number;
+  @ApiPropertyOptional()
   notifyOnAutoClose?: boolean;
+  @ApiPropertyOptional()
   notifyOnGracePeriodStart?: boolean;
 }
 export class QueueExpirationCheckDto {
+  @ApiProperty()
   signalId!: string;
 }
 export class SendWarningsDto {
+  @ApiPropertyOptional()
   minutesBefore?: number;
 }
 export class CancelSignalDto {
+  @ApiProperty()
   signalId!: string;
 }
 export class GetNotificationsDto {
+  @ApiPropertyOptional()
   limit?: number;
+  @ApiPropertyOptional()
   offset?: number;
 }
 
+@ApiTags('signals')
 @Controller('signals/expiration')
 export class SignalAutoCloseController {
   constructor(

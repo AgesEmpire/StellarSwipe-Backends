@@ -14,6 +14,7 @@ import {
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
+  ApiBody,
 } from '@nestjs/swagger';
 
 import { StrategiesService, TradingSignal } from './strategies.service';
@@ -112,6 +113,17 @@ export class StrategiesController {
   @Post('record-trade')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Record trade result for performance tracking' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['pnl', 'profitable'],
+      properties: {
+        pnl: { type: 'number' },
+        profitable: { type: 'boolean' },
+        drawdown: { type: 'number' },
+      },
+    },
+  })
   async recordTradeResult(
     @Request() req: any,
     @Body() tradeResult: { pnl: number; profitable: boolean; drawdown?: number },

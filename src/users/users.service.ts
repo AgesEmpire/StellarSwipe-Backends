@@ -276,6 +276,127 @@ export class UsersService {
 
     /**
      * Update a user's own profile. Only explicitly editable fields are mapped
-     * from the request payload; protected columns (role
+     * from the request payload; protected columns (role, isActive, isVerified,
+     * permissions, walletAddress, password, ...) are ignored so they cannot be
+     * mass-assigned through the request body.
+     */
+    async updateProfile(
+        userId: string,
+        payload: Record<string, unknown>,
+    ): Promise<User> {
+        const user = await this.findById(userId);
+        const updates = this.pickEditableProfileFields(payload ?? {});
 
-/* … truncated 1960 chars — edit only what you need near the top … */
+        if (Object.keys(updates).length > 0) {
+            await this.userRepository.update({ id: user.id }, updates);
+            await this.cacheInvalidation.invalidateUserPreferences(user.id);
+        }
+
+        return this.findById(user.id);
+    }
+
+    async updatePreferences(
+        walletAddress: string,
+        updatePreferenceDto: UpdatePreferenceDto,
+    ): Promise<UserPreference> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        let result: UserPreference;
+        if (!user.preference) {
+            const preference = this.preferenceRepository.create({
+                userId: user.id,
+                ...updatePreferenceDto,
+            });
+            result = await this.preferenceRepository.save(preference);
+        } else {
+            await this.preferenceRepository.update(user.preference.id, updatePreferenceDto);
+            const updatedPreference = await this.preferenceRepository.findOne({
+                where: { id: user.preference.id },
+            });
+            if (!updatedPreference) {
+                throw new NotFoundException('Preference not found');
+            }
+            result = updatedPreference;
+        }
+
+        // Write-through invalidation: evict stale user profile cache
+        await this.cacheInvalidation.invalidateUserPreferences(user.id);
+        return result;
+    }
+
+    async getPreferences(walletAddress: string): Promise<UserPreference> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        if (!user.preference) {
+            throw new NotFoundException('User preferences not found');
+        }
+
+        return user.preference;
+    }
+
+    async updateLastLogin(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.userRepository.update(user.id, { lastLoginAt: new Date() });
+    }
+
+    async softDelete(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.userRepository.softDelete(user.id);
+    }
+
+    async restore(walletAddress: string): Promise<User> {
+        const user = await this.userRepository.findOne({
+            where: { walletAddress },
+            withDeleted: true,
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        await restoreOrThrow(this.userRepository, user.id, 'User not found');
+        return this.findByWalletAddress(walletAddress);
+    }
+
+    async createSession(
+        walletAddress: string,
+        token: string,
+        expiresAt: Date,
+        deviceInfo?: string,
+        ipAddress?: string,
+    ): Promise<Session> {
+        const user = await this.findByWalletAddress(walletAddress);
+
+        const session = this.sessionRepository.create({
+            userId: user.id,
+            token,
+            expiresAt,
+            deviceInfo,
+            ipAddress,
+            lastActivityAt: new Date(),
+        });
+
+        return this.sessionRepository.save(session);
+    }
+
+    async findSessionByToken(token: string): Promise<Session | null> {
+        return this.sessionRepository.findOne({
+            where: { token, isActive: true },
+            relations: ['user'],
+        });
+    }
+
+    async invalidateSession(token: string): Promise<void> {
+        await this.sessionRepository.update({ token }, { isActive: false });
+    }
+
+    async invalidateAllUserSessions(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.sessionRepository.update({ userId: user.id }, { isActive: false });
+    }
+
+    async updateSessionActivity(token: string): Promise<void> {
+        await this.sessionRepository.update(
+            { token },
+            { lastActivityAt: new Date() },
+        );
+    }
+}

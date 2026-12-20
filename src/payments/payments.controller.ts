@@ -10,6 +10,7 @@ import {
   UseGuards,
   Logger,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { PaymentGatewayFactory } from './gateways/payment-gateway.factory';
@@ -19,6 +20,7 @@ import { Request } from 'express';
 import { FeatureFlagGuard } from '../feature-flags/guards/feature-flag.guard';
 import { RequireFlag } from '../feature-flags/decorators/require-flag.decorator';
 
+@ApiTags('payments')
 @Controller('payments')
 export class PaymentsController {
   private readonly logger = new Logger(PaymentsController.name);
@@ -29,6 +31,7 @@ export class PaymentsController {
   ) {}
 
   @Post()
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 30, window: 60 })
   async createPayment(@Body() dto: CreatePaymentDto, @Req() req: Request) {
@@ -66,6 +69,7 @@ export class PaymentsController {
   }
 
   @Post(':id/confirm')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 30, window: 60 })
   async confirmPayment(@Param('id') paymentId: string, @Req() req: Request) {
@@ -79,6 +83,7 @@ export class PaymentsController {
   }
 
   @Get(':id')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   async getPayment(@Param('id') paymentId: string) {
     const gateway = this.gatewayFactory.getDefaultGateway();
@@ -91,8 +96,10 @@ export class PaymentsController {
   }
 
   @Post(':id/refund')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, FeatureFlagGuard)
   @RequireFlag('payments.refunds')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 30, window: 60 })
   async refundPayment(

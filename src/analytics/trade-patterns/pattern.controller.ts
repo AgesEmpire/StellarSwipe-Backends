@@ -6,9 +6,11 @@ import {
   Param,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { PatternAnalyzerService } from './pattern-analyzer.service';
 import { PatternAnalysisDto } from './dto/pattern-analysis.dto';
 
+@ApiTags('analytics')
 @Controller('analytics/trade-patterns')
 export class PatternController {
   constructor(

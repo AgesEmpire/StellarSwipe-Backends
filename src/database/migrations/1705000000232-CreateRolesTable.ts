@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner, Table, Index } from 'typeorm';
+import { MigrationInterface, QueryRunner, Table, TableIndex } from 'typeorm';
 
 export class CreateRolesTable1705000000232 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -73,12 +73,12 @@ export class CreateRolesTable1705000000232 implements MigrationInterface {
     // Create indexes
     await queryRunner.createIndex(
       'roles',
-      new Index('IDX_roles_name_scope', ['name', 'scope']),
+      new TableIndex({ name: 'IDX_roles_name_scope', columnNames: ['name', 'scope'] }),
     );
 
     await queryRunner.createIndex(
       'roles',
-      new Index('IDX_roles_team_id', ['teamId']),
+      new TableIndex({ name: 'IDX_roles_team_id', columnNames: ['teamId'] }),
     );
   }
 

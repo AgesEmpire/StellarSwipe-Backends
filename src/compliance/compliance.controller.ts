@@ -12,6 +12,7 @@ import {
   ParseIntPipe,
   DefaultValuePipe,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { GeoBlockService } from './geo-blocking/geo-block.service';
 import { SanctionsScreeningService } from './geo-blocking/sanctions-screening.service';
 import { ComplianceReportingService } from './compliance-reporting.service';
@@ -23,7 +24,9 @@ import { ExportRequestDto } from './dto/export-request.dto';
 import { ComplianceReportDto } from './dto/compliance-report.dto';
 import { ScreenUserDto, ScreenWalletDto } from './dto/screen-user.dto';
 
+@ApiTags('compliance')
 @Controller('compliance')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class ComplianceController {
   constructor(

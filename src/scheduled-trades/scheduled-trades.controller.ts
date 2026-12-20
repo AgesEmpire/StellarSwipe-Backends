@@ -6,10 +6,12 @@ import {
   Param,
   Body,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ScheduledTradesService } from './scheduled-trades.service';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
 import { ScheduledTrade } from './entities/scheduled-trade.entity';
 
+@ApiTags('scheduled-trades')
 @Controller('scheduled-trades')
 export class ScheduledTradesController {
   constructor(

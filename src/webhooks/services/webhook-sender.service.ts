@@ -17,6 +17,10 @@ import {
 import { WebhookDeliveryMetricsService } from './webhook-delivery-metrics.service';
 import { sendWithValidatedRedirects } from './safe-webhook-http';
 import {
+  buildSignedWebhookHeaders,
+  serializeWebhookBody,
+} from '../signing/webhook-body-signature';
+import {
   WEBHOOK_CONNECT_TIMEOUT_MS,
   WEBHOOK_DELIVERY_JOB,
   WEBHOOK_DELIVERY_JOB_OPTIONS,
@@ -24,6 +28,7 @@ import {
   WEBHOOK_FAILURE_DISABLE_THRESHOLD,
   WEBHOOK_MAX_ATTEMPTS,
   WEBHOOK_MAX_RESPONSE_BYTES,
+  WEBHOOK_PAUSE_RETENTION_MS,
   WEBHOOK_PAYLOAD_SCHEMA_VERSION,
   WEBHOOK_PERMANENTLY_FAILED_EVENT,
   WEBHOOK_REQUEST_TIMEOUT_MS,
@@ -137,18 +142,21 @@ export class WebhookSenderService {
     );
 
     try {
+      // #1615 — send the exact bytes that were signed.
+      const body = serializeWebhookBody(challenge);
       // #1377 — validated/bounded redirect following instead of a raw
       // axios.post, so a verification destination can't redirect this
       // request into a private/internal address.
       await sendWithValidatedRedirects({
         url,
         method: 'post',
-        data: challenge,
+        data: body,
         headers: {
           'Content-Type': 'application/json',
           'X-StellarSwipe-Signature': signature,
           'X-StellarSwipe-Signature-Version': CURRENT_SIGNATURE_VERSION,
           'X-StellarSwipe-Event': WEBHOOK_VERIFICATION_EVENT,
+          ...buildSignedWebhookHeaders(body, webhook),
         },
         timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
         transitional: { clarifyTimeoutError: true },
@@ -326,14 +334,22 @@ export class WebhookSenderService {
       Number(process.hrtime.bigint() - startedAt) / 1e9;
 
     try {
+      // #1615 — serialize once and send exactly the signed string, so the
+      // receiver's HMAC over the raw body matches byte for byte.
+      const body = serializeWebhookBody(payload);
+      const headers = {
+        ...this.buildHeaders(payload, signature, schemaVersion),
+        ...buildSignedWebhookHeaders(body, webhook),
+      };
+
       // #1377 — see sendWithValidatedRedirects: revalidates every redirect
       // hop against the SSRF rules instead of letting axios auto-follow a
       // 3xx straight into a private/internal address.
       const response = await sendWithValidatedRedirects({
         url: webhook.url,
         method: 'post',
-        data: payload,
-        headers: this.buildHeaders(payload, signature, schemaVersion),
+        data: body,
+        headers,
         timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
         transitional: { clarifyTimeoutError: true },
         maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,
@@ -539,6 +555,11 @@ export class WebhookSenderService {
    * sent as-is. `X-StellarSwipe-Signature-Version` repeats the version in
    * its own header for subscribers that prefer not to parse it out of the
    * signature value.
+   *
+   * #1615 adds X-StellarSwipe-Timestamp and X-StellarSwipe-Webhook-Signature
+   * (timestamped, exact-body, endpoint-secret signature) in postAttempt; see
+   * signing/webhook-body-signature.ts. The legacy header is kept unchanged
+   * for existing subscribers.
    */
   private buildHeaders(
     payload: WebhookPayload,

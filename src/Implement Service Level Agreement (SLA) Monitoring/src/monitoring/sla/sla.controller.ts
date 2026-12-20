@@ -1,7 +1,9 @@
 import { Controller, Get, Post, Body, Query, Param } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { SlaMonitorService, SlaThreshold } from './sla-monitor.service';
 import { SlaReporterService } from './sla-reporter.service';
 
+@ApiTags('sla')
 @Controller('sla')
 export class SlaController {
   constructor(

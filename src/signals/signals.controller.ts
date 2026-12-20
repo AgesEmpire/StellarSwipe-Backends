@@ -17,6 +17,7 @@ import {
   Request,
   Req,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SignalsService } from './signals.service';
 import { PremiumSignalService } from './premium-signal.service';
 import {
@@ -33,6 +34,7 @@ import { RequireScopes } from '../api-keys/decorators/require-scopes.decorator';
 import { ApiKeyScope } from '../api-keys/enums/api-key-scope.enum';
 import { ProviderIngestionQuotaInterceptor } from './quota/provider-ingestion-quota.interceptor';
 
+@ApiTags('signals')
 @Controller('signals')
 @UseInterceptors(IdempotencyInterceptor)
 export class SignalsController {
@@ -112,6 +114,7 @@ export class SignalsController {
   }
 
   @Get(':id')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.SIGNALS_READ)
   async getSignal(
@@ -127,6 +130,7 @@ export class SignalsController {
   }
 
   @Get('feed/premium')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.SIGNALS_READ)
   getPremiumFeed(@Request() req: any) {
@@ -134,6 +138,7 @@ export class SignalsController {
   }
 
   @Post('premium/subscribe')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.CREATED)
   subscribe(@Body() dto: SubscribePremiumDto, @Request() req: any) {
@@ -141,12 +146,14 @@ export class SignalsController {
   }
 
   @Get('premium/subscriptions')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   getSubscriptions(@Request() req: any) {
     return this.premiumSignalService.getSubscriptions(req.user.id);
   }
 
   @Patch(':id/premium')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   updatePremium(
     @Param('id', ParseUUIDPipe) id: string,

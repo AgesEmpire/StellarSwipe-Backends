@@ -11,6 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { WebauthnService } from './webauthn.service';
 import { VerifyRegistrationDto } from './dto/verify-registration.dto';
@@ -19,7 +20,7 @@ import { VerifyWebauthnLoginDto } from './dto/verify-login.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { Audit } from '../../audit-log/interceptors/audit-logging.interceptor';
 import { AuditAction } from '../../audit-log/entities/audit-log.entity';
-import { RateLimit, RateLimitTier } from '../../common/decorators/rate-limit.decorator';
+import { AUTH_THROTTLE, RateLimit, RateLimitTier } from '../../common/decorators/rate-limit.decorator';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; userId: string };
@@ -27,6 +28,7 @@ interface AuthenticatedRequest extends Request {
 
 @ApiTags('auth')
 @Controller('auth/webauthn')
+@Throttle(AUTH_THROTTLE)
 export class WebauthnController {
   constructor(private readonly webauthnService: WebauthnService) {}
 

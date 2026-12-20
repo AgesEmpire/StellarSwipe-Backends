@@ -1,6 +1,8 @@
 import { Controller, Get, Post, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { MigrationRunnerService } from './migration-runner.service';
 
+@ApiTags('admin')
 @Controller('admin/migrations')
 export class MigrationRunnerController {
   constructor(private readonly migrationRunner: MigrationRunnerService) {}

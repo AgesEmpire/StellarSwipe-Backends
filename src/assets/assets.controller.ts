@@ -11,6 +11,7 @@ import {
   Res,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Response, Request } from 'express';
 import * as crypto from 'crypto';
 import { AssetsService } from './assets.service';
@@ -38,6 +39,7 @@ function setCacheHeaders(
   return etag === res.req?.headers?.['if-none-match'];
 }
 
+@ApiTags('assets')
 @Controller('assets')
 export class AssetsController {
   constructor(private readonly assetsService: AssetsService) {}

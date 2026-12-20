@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Delete, Body, Query, Param, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { MobileApiService } from './mobile-api.service';
 import { MobileFeedDto } from './dto/mobile-feed.dto';
 import { BatchRequestDto } from './dto/batch-request.dto';
 
+@ApiTags('mobile')
 @Controller('mobile')
 export class MobileApiController {
   constructor(private readonly mobileApiService: MobileApiService) {}

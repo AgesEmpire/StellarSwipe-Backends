@@ -7,17 +7,22 @@ import {
   UploadResult,
 } from './storage-provider.interface';
 
+/** Root directory for locally stored files. */
+export const LOCAL_UPLOADS_DIR = join(process.cwd(), 'uploads');
+
 /**
  * Filesystem-backed StorageProvider for local dev and tests. Cloud
- * environments should provide an S3/GCS implementation of the same
- * interface and swap it in via DI (STORAGE_PROVIDER token).
+ * environments use S3StorageProvider instead (see StorageModule).
  */
 @Injectable()
 export class LocalStorageProvider implements StorageProvider {
   private readonly logger = new Logger(LocalStorageProvider.name);
   private readonly rootDir: string;
 
-  constructor(rootDir = join(process.cwd(), '.local-storage')) {
+  constructor(
+    rootDir = LOCAL_UPLOADS_DIR,
+    private readonly publicBaseUrl = 'http://localhost:3000/uploads',
+  ) {
     this.rootDir = rootDir;
   }
 
@@ -41,6 +46,10 @@ export class LocalStorageProvider implements StorageProvider {
     const ttl = options?.expiresInSeconds ?? 900;
     const expiresAt = Date.now() + ttl * 1000;
     return `local://${this.resolvePath(key)}?expires=${expiresAt}`;
+  }
+
+  getPublicUrl(key: string): string {
+    return `${this.publicBaseUrl}/${key}`;
   }
 
   async delete(key: string): Promise<void> {
