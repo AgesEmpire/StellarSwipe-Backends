@@ -100,6 +100,8 @@ export interface TicketNote {
   authorName: string;
   isInternal: boolean;
   createdAt: Date;
+  /** Unique identifier of the source message when imported from an external mailbox. */
+  externalMessageId?: string;
 }
 
 export class SupportTicket {
@@ -120,6 +122,9 @@ export class SupportTicket {
 
   notes: TicketNote[];
   tags: string[];
+
+  /** Unique identifier of the source message when imported from an external mailbox. */
+  externalMessageId?: string;
 
   autoResponseSent: boolean;
   autoResponseMessage?: string;

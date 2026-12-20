@@ -89,6 +89,10 @@ export class CreateTicketDto {
   @IsString({ each: true })
   @IsOptional()
   tags?: string[];
+
+  @IsString()
+  @IsOptional()
+  externalMessageId?: string;
 }
 
 export class UpdateTicketDto {
@@ -128,6 +132,10 @@ export class AddNoteDto {
 
   @IsOptional()
   isInternal?: boolean;
+
+  @IsString()
+  @IsOptional()
+  externalMessageId?: string;
 }
 
 export class FilterTicketsDto {
