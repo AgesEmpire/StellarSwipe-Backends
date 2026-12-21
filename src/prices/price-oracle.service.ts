@@ -11,6 +11,13 @@ import { PriceDataDto } from './dto/price-data.dto';
 import { SdexPriceProvider } from './providers/sdex-price.provider';
 import { CoinGeckoPriceProvider } from './providers/coingecko-price.provider';
 import { StellarExpertPriceProvider } from './providers/stellar-expert-price.provider';
+import { PriceOracleStrategy } from './interfaces/price-oracle-provider.interface';
+import { PriceRefreshConcurrencyService } from './refresh/price-refresh-concurrency.service';
+import {
+  historicalPriceCacheKey,
+  hydrateHistoricalPriceCacheEntry,
+  readHistoricalPriceCache,
+} from '../market-data/history/utils/cache-writer';
 
 @Injectable()
 export class PriceOracleService implements OnModuleInit {
@@ -27,6 +34,7 @@ export class PriceOracleService implements OnModuleInit {
     private sdexProvider: SdexPriceProvider,
     private coingeckoProvider: CoinGeckoPriceProvider,
     private stellarExpertProvider: StellarExpertPriceProvider,
+    private refreshConcurrency: PriceRefreshConcurrencyService,
   ) {}
 
   async onModuleInit() {
@@ -51,10 +59,19 @@ export class PriceOracleService implements OnModuleInit {
   private async fetchAndAggregatePrice(
     assetPair: string,
   ): Promise<PriceDataDto> {
+    // Every upstream call goes through the bounded refresh limiter (#1619).
+    // A call rejected by backpressure counts as a failed source, so the
+    // aggregate degrades to the remaining sources or the last known price.
     const results = await Promise.allSettled([
-      this.sdexProvider.getPrice(assetPair),
-      this.coingeckoProvider.getPrice(assetPair),
-      this.stellarExpertProvider.getPrice(assetPair),
+      this.refreshConcurrency.run(PriceOracleStrategy.SDEX, () =>
+        this.sdexProvider.getPrice(assetPair),
+      ),
+      this.refreshConcurrency.run(PriceOracleStrategy.COINGECKO, () =>
+        this.coingeckoProvider.getPrice(assetPair),
+      ),
+      this.refreshConcurrency.run(PriceOracleStrategy.STELLAR_EXPERT, () =>
+        this.stellarExpertProvider.getPrice(assetPair),
+      ),
     ]);
 
     const validPrices = results
@@ -169,27 +186,61 @@ export class PriceOracleService implements OnModuleInit {
   async captureHourlySnapshots() {
     const commonPairs = ['XLM-USDC', 'BTC-USDC', 'ETH-USDC'];
 
-    for (const pair of commonPairs) {
-      try {
-        await this.getPrice(pair);
-        this.logger.debug(`Hourly snapshot captured for ${pair}`);
-      } catch (error) {
-        this.logger.error(
-          `Failed to capture hourly snapshot for ${pair}: ${error.message}`,
-        );
-      }
-    }
+    // Pairs refresh in parallel; upstream fan-out is bounded by the
+    // refresh limiter rather than by serialising the loop.
+    await Promise.all(
+      commonPairs.map(async (pair) => {
+        try {
+          await this.getPrice(pair);
+          this.logger.debug(`Hourly snapshot captured for ${pair}`);
+        } catch (error) {
+          this.logger.error(
+            `Failed to capture hourly snapshot for ${pair}: ${(error as Error).message}`,
+          );
+        }
+      }),
+    );
+  }
+
+  getRefreshConcurrencyStats() {
+    return this.refreshConcurrency.getStats();
   }
 
   async getPriceHistory(
     assetPair: string,
     hours: number = 24,
   ): Promise<PriceHistory[]> {
-    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+    const cached = await readHistoricalPriceCache(this.cacheManager, assetPair, hours);
+    if (cached && cached.length > 0) {
+      this.logger.debug(`Historical price cache hit for ${assetPair} (${hours}h)`);
+      return cached;
+    }
 
-    return this.priceHistoryRepository.find({
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+    const history = await this.priceHistoryRepository.find({
       where: { assetPair },
       order: { timestamp: 'DESC' },
+    });
+
+    const filtered = history.filter(
+      (row) => new Date(row.timestamp).getTime() >= since.getTime(),
+    );
+    await this.cacheManager.set(
+      historicalPriceCacheKey(assetPair, hours),
+      {
+        assetPair,
+        hours,
+        refreshedAt: new Date().toISOString(),
+        history: filtered,
+      },
+      30 * 60 * 1000,
+    );
+
+    return hydrateHistoricalPriceCacheEntry({
+      assetPair,
+      hours,
+      refreshedAt: new Date().toISOString(),
+      history: filtered,
     });
   }
 }

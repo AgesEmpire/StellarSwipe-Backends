@@ -4,7 +4,9 @@ import { BullModule } from '@nestjs/bull';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Signal } from './entities/signal.entity';
 import { CopiedPosition } from './entities/copied-position.entity';
+import { PremiumSubscription } from './entities/premium-subscription.entity';
 import { SignalsService } from './signals.service';
+import { PremiumSignalService } from './premium-signal.service';
 import { SignalsController } from './signals.controller';
 import {
   SignalVersion,
@@ -18,17 +20,36 @@ import { SignalPerformanceService } from './services/signal-performance.service'
 import { SdexPriceService } from './services/sdex-price.service';
 import { SignalPerformance } from './entities/signal-performance.entity';
 import { AnalyzeSignalDecayJob } from './decay-analysis/jobs/analyze-signal-decay.job';
+import { CacheModule } from '../cache/cache.module';
+import { SignalQuotaService } from './quota/signal-quota.service';
+import { ProviderIngestionQuotaService } from './quota/provider-ingestion-quota.service';
+import { ProviderIngestionQuotaInterceptor } from './quota/provider-ingestion-quota.interceptor';
+import { SignalStatusSubscriber } from '../common/subscribers/signal-status.subscriber';
+import { SignalSourceAttribution } from './attribution/signal-source-attribution.entity';
+import { SignalSourceAttributionService } from './attribution/signal-source-attribution.service';
+import { SignalSourceAttributionController } from './attribution/signal-source-attribution.controller';
+import { SignalCorrectionEvent } from './corrections/signal-correction-event.entity';
+import { SignalCorrectionService } from './corrections/signal-correction.service';
+import { SignalCorrectionController } from './corrections/signal-correction.controller';
+import { ProviderPerformanceWindowSnapshot } from './performance-snapshots/provider-performance-window-snapshot.entity';
+import { ProviderPerformanceSnapshotService } from './performance-snapshots/provider-performance-snapshot.service';
+import { GenerateProviderPerformanceSnapshotsJob } from './performance-snapshots/generate-provider-performance-snapshots.job';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Signal,
       CopiedPosition,
+      PremiumSubscription,
       SignalVersion,
       SignalVersionApproval,
       SignalDecay,
       SignalPerformance,
+      SignalSourceAttribution,
+      SignalCorrectionEvent,
+      ProviderPerformanceWindowSnapshot,
     ]),
+    CacheModule,
     BullModule.registerQueueAsync({
       name: 'signal-tracking',
       imports: [ConfigModule],
@@ -54,19 +75,39 @@ import { AnalyzeSignalDecayJob } from './decay-analysis/jobs/analyze-signal-deca
   ],
   providers: [
     SignalsService,
+    PremiumSignalService,
     SignalVersionService,
     DecayAnalyzerService,
     SignalPerformanceService,
     SdexPriceService,
     AnalyzeSignalDecayJob,
+    SignalQuotaService,
+    ProviderIngestionQuotaService,
+    ProviderIngestionQuotaInterceptor,
+    SignalStatusSubscriber,
+    SignalSourceAttributionService,
+    SignalCorrectionService,
+    ProviderPerformanceSnapshotService,
+    GenerateProviderPerformanceSnapshotsJob,
   ],
-  controllers: [SignalsController, SignalVersionController],
+  controllers: [
+    SignalsController,
+    SignalVersionController,
+    SignalSourceAttributionController,
+    SignalCorrectionController,
+  ],
   exports: [
     SignalsService,
+    PremiumSignalService,
     SignalVersionService,
     DecayAnalyzerService,
     SignalPerformanceService,
     SdexPriceService,
+    SignalQuotaService,
+    ProviderIngestionQuotaService,
+    SignalSourceAttributionService,
+    SignalCorrectionService,
+    ProviderPerformanceSnapshotService,
     TypeOrmModule,
   ],
 })

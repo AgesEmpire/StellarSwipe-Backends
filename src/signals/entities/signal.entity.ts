@@ -18,6 +18,17 @@ export enum SignalType {
   SELL = 'SELL',
 }
 
+/** Strategy/market category a signal belongs to; users may mute these (#1516). */
+export enum SignalCategory {
+  SCALP = 'SCALP',
+  DAY_TRADE = 'DAY_TRADE',
+  SWING = 'SWING',
+  POSITION = 'POSITION',
+  ARBITRAGE = 'ARBITRAGE',
+  DEFI = 'DEFI',
+  STABLECOIN = 'STABLECOIN',
+}
+
 export enum SignalStatus {
   ACTIVE = 'ACTIVE',
   CLOSED = 'CLOSED',
@@ -35,6 +46,10 @@ export enum SignalOutcome {
 }
 
 @Entity('signals')
+@Index('UQ_signals_provider_source_revision', ['providerId', 'sourceRevisionId'], {
+  unique: true,
+  where: '"source_revision_id" IS NOT NULL',
+})
 export class Signal {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -64,6 +79,9 @@ export class Signal {
     default: SignalStatus.ACTIVE,
   })
   status!: SignalStatus;
+
+  @Column({ name: 'category', type: 'varchar', length: 32, nullable: true })
+  category!: SignalCategory | null;
 
   @Column({
     type: 'enum',
@@ -120,6 +138,38 @@ export class Signal {
   @Column({ name: 'expires_at', type: 'timestamp with time zone' })
   expiresAt!: Date;
 
+  /**
+   * Server-side validity window in seconds, used to compute `expiresAt`
+   * consistently in UTC (#1598).
+   */
+  @Column({ name: 'validity_window_seconds', type: 'int', nullable: true })
+  validityWindowSeconds!: number | null;
+
+  /**
+   * True once the configured validity window has passed. Computed in UTC so
+   * expiry is timezone-independent.
+   */
+  isExpired(now: Date = new Date()): boolean {
+    if (!this.expiresAt) {
+      return false;
+    }
+    return this.expiresAt.getTime() <= now.getTime();
+  }
+
+  /**
+   * Marks the signal non-actionable when its validity window has elapsed.
+   * Returns true when the signal transitioned to EXPIRED.
+   */
+  expireIfPastValidity(now: Date = new Date()): boolean {
+    if (this.status !== SignalStatus.ACTIVE || !this.isExpired(now)) {
+      return false;
+    }
+    this.status = SignalStatus.EXPIRED;
+    this.outcome = SignalOutcome.EXPIRED;
+    this.closedAt = now;
+    return true;
+  }
+
   @Column({
     name: 'grace_period_ends_at',
     type: 'timestamp with time zone',
@@ -140,6 +190,15 @@ export class Signal {
   @Column({ type: 'int', default: 50 })
   confidenceScore!: number;
 
+  @Column({ name: 'is_premium', default: false })
+  isPremium!: boolean;
+
+  @Column({ name: 'premium_price', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  premiumPrice?: string;
+
+  @Column({ name: 'premium_currency', length: 10, nullable: true })
+  premiumCurrency?: string;
+
   @Column({ type: 'int', default: 0 })
   executedCount!: number;
 
@@ -157,6 +216,23 @@ export class Signal {
 
   @Column({ type: 'jsonb', nullable: true })
   metadata!: Record<string, any> | null;
+
+  @Column({ name: 'version', type: 'int', default: 1 })
+  version!: number;
+
+  /**
+   * Upstream revision identifier supplied by the provider for this signal.
+   * Combined with providerId it uniquely identifies a provider signal
+   * revision so repeated deliveries of the same upstream revision are
+   * deduplicated (#1597).
+   */
+  @Column({
+    name: 'source_revision_id',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  sourceRevisionId!: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })
   createdAt!: Date;

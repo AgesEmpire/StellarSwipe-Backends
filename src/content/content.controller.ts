@@ -10,6 +10,7 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentService } from './content.service';
 import { CreateContentDto } from './dto/create-content.dto';
 import { UpdateContentDto } from './dto/update-content.dto';
@@ -20,6 +21,7 @@ import {
   ContentListResponseDto,
 } from './dto/content-response.dto';
 
+@ApiTags('providers')
 @Controller('providers')
 export class ContentController {
   constructor(private readonly contentService: ContentService) {}

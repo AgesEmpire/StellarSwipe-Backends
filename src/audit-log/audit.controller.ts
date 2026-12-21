@@ -17,23 +17,28 @@ import {
   ApiOkResponse,
   ApiParam,
 } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AdminRoleGuard } from '../admin/guards/admin-role.guard';
 import { AuditService, AuditLogPage } from './audit.service';
-import { AuditQueryDto } from './audit-query.dto';
-import { AuditLog } from './audit-log.entity';
+import { AuditQueryDto } from './dto/audit-query.dto';
+import { ActivityFeedQueryDto } from './dto/activity-feed-query.dto';
+import { AuditLog } from './entities/audit-log.entity';
 
 /**
  * Audit Controller — read-only query surface for audit logs.
  * Mutating operations (create / update / delete) are intentionally absent.
+ * All endpoints require admin authentication (issue #481).
  */
 @ApiTags('Audit Logs')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, AdminRoleGuard)
 @Controller('audit')
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
-  @Get()
+  @Get('logs')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Query audit logs with filtering and pagination' })
+  @ApiOperation({ summary: 'Query audit logs with filtering and pagination (admin only)' })
   @ApiOkResponse({ description: 'Paginated audit log results' })
   async query(@Query() dto: AuditQueryDto): Promise<AuditLogPage> {
     return this.auditService.query(dto);
@@ -47,6 +52,17 @@ export class AuditController {
     const log = await this.auditService.findById(id);
     if (!log) throw new NotFoundException(`Audit log ${id} not found`);
     return log;
+  }
+
+  @Get('activity-feed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Search the activity feed by actor, entity and time range (bounded window and page size)',
+  })
+  @ApiOkResponse({ description: 'Paginated activity feed results' })
+  async activityFeed(@Query() dto: ActivityFeedQueryDto): Promise<AuditLogPage> {
+    return this.auditService.searchActivityFeed(dto);
   }
 
   @Get('users/:userId')

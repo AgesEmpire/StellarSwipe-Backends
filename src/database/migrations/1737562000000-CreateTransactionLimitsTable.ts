@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner, Table, Index } from 'typeorm';
+import { MigrationInterface, QueryRunner, Table, TableIndex } from 'typeorm';
 
 export class CreateTransactionLimitsTable1737562000000 implements MigrationInterface {
   name = 'CreateTransactionLimitsTable1737562000000';
@@ -72,14 +72,12 @@ export class CreateTransactionLimitsTable1737562000000 implements MigrationInter
 
     await queryRunner.createIndex(
       'transaction_limits',
-      new Index('IDX_transaction_limits_userId', ['userId']),
+      new TableIndex({ name: 'IDX_transaction_limits_userId', columnNames: ['userId'] }),
     );
 
     await queryRunner.createIndex(
       'transaction_limits',
-      new Index('IDX_transaction_limits_userId_limitType', ['userId', 'limitType'], {
-        isUnique: true,
-      }),
+      new TableIndex({ name: 'IDX_transaction_limits_userId_limitType', columnNames: ['userId', 'limitType'], isUnique: true }),
     );
   }
 

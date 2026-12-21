@@ -8,6 +8,7 @@ import { ExecuteScheduledTradesJob } from './jobs/execute-scheduled-trades.job';
 import { PriceConditionEvaluator } from './conditions/price-condition.evaluator';
 import { TimeConditionEvaluator } from './conditions/time-condition.evaluator';
 import { SCHEDULED_TRADES_QUEUE } from './jobs/execute-scheduled-trades.job';
+import { DistributedLockService } from '../common/services/distributed-lock.service';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { SCHEDULED_TRADES_QUEUE } from './jobs/execute-scheduled-trades.job';
     ExecuteScheduledTradesJob,
     PriceConditionEvaluator,
     TimeConditionEvaluator,
+    DistributedLockService,
   ],
   exports: [ScheduledTradesService],
 })

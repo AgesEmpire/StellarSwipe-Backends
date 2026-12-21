@@ -2,9 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { ExecutionContext, CallHandler } from '@nestjs/common';
 import { of, throwError } from 'rxjs';
-import { AuditLoggingInterceptor, AUDIT_ACTION_KEY, AuditOptions, Audit } from './audit-logging.interceptor';
+import { AuditLoggingInterceptor, AUDIT_ACTION_KEY, AuditOptions, Audit } from './interceptors/audit-logging.interceptor';
 import { AuditService } from './audit.service';
-import { AuditAction, AuditStatus } from './audit-log.entity';
+import { AuditAction, AuditStatus } from './entities/audit-log.entity';
 
 const mockAuditService = () => ({
   log: jest.fn().mockResolvedValue({ id: 'log-uuid' }),

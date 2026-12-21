@@ -39,6 +39,39 @@ export class MultisigService {
     this.networkPassphrase = networkPassphrase;
   }
 
+  // ─── Signer Identity Normalization ───────────────────────────────────────────
+
+  /**
+   * Normalizes a signer identity (public key) before comparison: trims
+   * surrounding whitespace and upper-cases the key so that case/format
+   * variants of the same identity compare equal.
+   */
+  normalizeSignerIdentity(publicKey: string): string {
+    return publicKey.trim().toUpperCase();
+  }
+
+  /**
+   * Validates that a set of signer identities contains no duplicates after
+   * normalization. Throws a BadRequestException naming the duplicated key.
+   */
+  assertUniqueSignerIdentities(signerPublicKeys: string[]): string[] {
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+
+    for (const raw of signerPublicKeys) {
+      const identity = this.normalizeSignerIdentity(raw);
+      if (seen.has(identity)) {
+        throw new BadRequestException(
+          `Duplicate signer identity detected: ${identity}`,
+        );
+      }
+      seen.add(identity);
+      normalized.push(identity);
+    }
+
+    return normalized;
+  }
+
   // ─── Account Inspection ──────────────────────────────────────────────────────
 
   async getAccountMultisigStatus(accountId: string): Promise<MultisigAccountStatusDto> {

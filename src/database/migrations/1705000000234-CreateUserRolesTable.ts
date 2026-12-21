@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner, Table, Index, ForeignKey } from 'typeorm';
+import { MigrationInterface, QueryRunner, Table, TableIndex, TableForeignKey } from 'typeorm';
 
 export class CreateUserRolesTable1705000000234 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -17,13 +17,13 @@ export class CreateUserRolesTable1705000000234 implements MigrationInterface {
           },
         ],
         foreignKeys: [
-          new ForeignKey({
+          new TableForeignKey({
             columnNames: ['roleId'],
             referencedColumnNames: ['id'],
             referencedTableName: 'roles',
             onDelete: 'CASCADE',
           }),
-          new ForeignKey({
+          new TableForeignKey({
             columnNames: ['permissionId'],
             referencedColumnNames: ['id'],
             referencedTableName: 'permissions',
@@ -102,7 +102,7 @@ export class CreateUserRolesTable1705000000234 implements MigrationInterface {
           },
         ],
         foreignKeys: [
-          new ForeignKey({
+          new TableForeignKey({
             columnNames: ['roleId'],
             referencedColumnNames: ['id'],
             referencedTableName: 'roles',
@@ -115,27 +115,27 @@ export class CreateUserRolesTable1705000000234 implements MigrationInterface {
     // Create indexes
     await queryRunner.createIndex(
       'user_roles',
-      new Index('IDX_user_roles_user_id_role_id', ['userId', 'roleId'], { isUnique: true }),
+      new TableIndex({ name: 'IDX_user_roles_user_id_role_id', columnNames: ['userId', 'roleId'], isUnique: true }),
     );
 
     await queryRunner.createIndex(
       'user_roles',
-      new Index('IDX_user_roles_user_id_status', ['userId', 'status']),
+      new TableIndex({ name: 'IDX_user_roles_user_id_status', columnNames: ['userId', 'status'] }),
     );
 
     await queryRunner.createIndex(
       'user_roles',
-      new Index('IDX_user_roles_role_id', ['roleId']),
+      new TableIndex({ name: 'IDX_user_roles_role_id', columnNames: ['roleId'] }),
     );
 
     await queryRunner.createIndex(
       'user_roles',
-      new Index('IDX_user_roles_team_id', ['teamId']),
+      new TableIndex({ name: 'IDX_user_roles_team_id', columnNames: ['teamId'] }),
     );
 
     await queryRunner.createIndex(
       'user_roles',
-      new Index('IDX_user_roles_assigned_by', ['assignedBy']),
+      new TableIndex({ name: 'IDX_user_roles_assigned_by', columnNames: ['assignedBy'] }),
     );
   }
 

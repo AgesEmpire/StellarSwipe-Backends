@@ -6,12 +6,15 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ReferralsService } from './referrals.service';
 import { ClaimReferralDto } from './dto/claim-referral.dto';
 import { ReferralStatsDto } from './dto/referral-stats.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@ApiTags('referrals')
 @Controller('referrals')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class ReferralsController {
   constructor(private readonly referralsService: ReferralsService) {}

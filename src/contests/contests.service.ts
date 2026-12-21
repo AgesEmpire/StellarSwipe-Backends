@@ -3,7 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual } from 'typeorm';
 import { Contest, ContestMetric, ContestStatus } from './entities/contest.entity';
 import { Signal, SignalStatus } from '../signals/entities/signal.entity';
-import { CreateContestDto, ContestEntryDto, ContestLeaderboardDto } from './dto/contest.dto';
+import { CreateContestDto, ContestEntryDto, ContestLeaderboardDto, UpdateContestDto } from './dto/contest.dto';
+import {
+  CONTEST_SCORING_RULE_VERSION,
+  ContestResultIntegrityService,
+} from './contest-result-integrity.service';
 
 interface ContestEntry {
   provider: string;
@@ -21,6 +25,7 @@ export class ContestsService {
     private readonly contestRepository: Repository<Contest>,
     @InjectRepository(Signal)
     private readonly signalRepository: Repository<Signal>,
+    private readonly integrity: ContestResultIntegrityService,
   ) {}
 
   async createContest(dto: CreateContestDto): Promise<Contest> {
@@ -42,6 +47,26 @@ export class ContestsService {
       winners: null,
     });
 
+    return this.contestRepository.save(contest);
+  }
+
+  async updateContest(id: string, dto: UpdateContestDto): Promise<Contest> {
+    const contest = await this.getContest(id);
+
+    if (contest.status === ContestStatus.FINALIZED) {
+      throw new BadRequestException('Cannot update a finalized contest');
+    }
+
+    if (dto.startTime || dto.endTime) {
+      const startTime = new Date(dto.startTime || contest.startTime);
+      const endTime = new Date(dto.endTime || contest.endTime);
+
+      if (endTime <= startTime) {
+        throw new BadRequestException('End time must be after start time');
+      }
+    }
+
+    Object.assign(contest, dto);
     return this.contestRepository.save(contest);
   }
 
@@ -98,33 +123,40 @@ export class ContestsService {
       throw new BadRequestException('Contest has not ended yet');
     }
 
-    if (contest.status === ContestStatus.FINALIZED) {
-      throw new BadRequestException('Contest already finalized');
-    }
-
     const entries = await this.calculateContestEntries(contest);
     const qualifiedEntries = entries.filter(e => e.signalsSubmitted.length >= contest.minSignals);
-
-    if (qualifiedEntries.length === 0) {
-      contest.status = ContestStatus.FINALIZED;
-      contest.winners = [];
-      await this.contestRepository.save(contest);
-      return { winners: [], prizes: {} };
-    }
 
     const sortedEntries = qualifiedEntries
       .map(entry => ({
         provider: entry.provider,
-        score: this.calculateScore(entry, contest.metric),
+        signalsSubmitted: entry.signalsSubmitted,
+        totalRoi: entry.totalRoi.toFixed(8),
+        successRate: entry.successRate,
+        totalVolume: entry.totalVolume.toFixed(8),
+        score: this.calculateScore(entry, contest.metric).toFixed(8),
       }))
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => parseFloat(b.score) - parseFloat(a.score));
 
     const winners = sortedEntries.slice(0, 3).map(e => e.provider);
     const prizes = this.distributePrizes(winners, contest.prizePool);
 
     contest.winners = winners;
     contest.status = ContestStatus.FINALIZED;
+    contest.finalizedAt = now;
     await this.contestRepository.save(contest);
+
+    // Re-finalization appends a new auditable snapshot version (#1523).
+    await this.integrity.recordStandingsSnapshot(
+      contestId,
+      {
+        standings: sortedEntries,
+        winners,
+        prizes,
+        scoringRuleVersion: CONTEST_SCORING_RULE_VERSION,
+        cutoffAt: now,
+      },
+      now,
+    );
 
     return { winners, prizes };
   }

@@ -10,7 +10,13 @@ import {
 } from 'typeorm';
 import { Webhook } from './webhook.entity';
 
-export type DeliveryStatus = 'pending' | 'success' | 'failed';
+export type DeliveryStatus =
+  | 'pending'
+  | 'success'
+  | 'failed'
+  | 'permanently_failed'
+  | 'paused'
+  | 'expired';
 
 @Entity('webhook_deliveries')
 export class WebhookDelivery {
@@ -36,6 +42,17 @@ export class WebhookDelivery {
 
   @Column({ type: 'jsonb' })
   payload!: Record<string, unknown>;
+
+  @Column({ type: 'int', default: 1 })
+  schemaVersion!: number;
+
+  /**
+   * Set on operator replays (#1616): the failed delivery this one re-sends.
+   * A partial unique index allows only one in-flight replay per original.
+   */
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  replayOfDeliveryId?: string | null;
 
   @Column({ type: 'varchar', length: 20, default: 'pending' })
   status!: DeliveryStatus;

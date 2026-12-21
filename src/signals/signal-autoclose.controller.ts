@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -28,26 +29,37 @@ export enum ExpirationAction {
 }
 
 export class UpdateExpirationPreferenceDto {
+  @ApiPropertyOptional({ enum: ExpirationAction })
   defaultAction?: ExpirationAction;
+  @ApiPropertyOptional()
   gracePeriodMinutes?: number;
+  @ApiPropertyOptional()
   notifyBeforeExpirationMinutes?: number;
+  @ApiPropertyOptional()
   notifyOnAutoClose?: boolean;
+  @ApiPropertyOptional()
   notifyOnGracePeriodStart?: boolean;
 }
 export class QueueExpirationCheckDto {
+  @ApiProperty()
   signalId!: string;
 }
 export class SendWarningsDto {
+  @ApiPropertyOptional()
   minutesBefore?: number;
 }
 export class CancelSignalDto {
+  @ApiProperty()
   signalId!: string;
 }
 export class GetNotificationsDto {
+  @ApiPropertyOptional()
   limit?: number;
+  @ApiPropertyOptional()
   offset?: number;
 }
 
+@ApiTags('signals')
 @Controller('signals/expiration')
 export class SignalAutoCloseController {
   constructor(
@@ -191,7 +203,7 @@ export class SignalAutoCloseController {
   async queueSingleExpirationCheck(@Body() dto: QueueExpirationCheckDto) {
     const job = await this.expirationQueue.add('check-signal-expiration', {
       signalId: dto.signalId,
-    });
+    }, { priority: 10 }); // HIGH
 
     return {
       message: 'Expiration check queued',
@@ -202,7 +214,7 @@ export class SignalAutoCloseController {
   @Post('jobs/check-all')
   @HttpCode(HttpStatus.ACCEPTED)
   async queueBatchExpirationCheck() {
-    const job = await this.expirationQueue.add('check-all-expirations', {});
+    const job = await this.expirationQueue.add('check-all-expirations', {}, { priority: 100 }); // NORMAL
 
     return {
       message: 'Batch expiration check queued',
@@ -213,7 +225,7 @@ export class SignalAutoCloseController {
   @Post('jobs/check-grace-periods')
   @HttpCode(HttpStatus.ACCEPTED)
   async queueGracePeriodCheck() {
-    const job = await this.expirationQueue.add('check-grace-periods', {});
+    const job = await this.expirationQueue.add('check-grace-periods', {}, { priority: 100 }); // NORMAL
 
     return {
       message: 'Grace period check queued',
@@ -226,7 +238,7 @@ export class SignalAutoCloseController {
   async queueExpirationWarnings(@Body() dto: SendWarningsDto) {
     const job = await this.expirationQueue.add('send-expiration-warnings', {
       minutesBefore: dto.minutesBefore,
-    });
+    }, { priority: 100 }); // NORMAL
 
     return {
       message: 'Expiration warnings job queued',

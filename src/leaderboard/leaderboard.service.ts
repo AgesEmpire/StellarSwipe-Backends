@@ -1,71 +1,90 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Inject } from '@nestjs/common';
 import { Cache } from 'cache-manager';
+import { Cron } from '@nestjs/schedule';
 import {
   LeaderboardPeriod,
   LeaderboardQueryDto,
 } from './dto/leaderboard-query.dto';
+import { LeaderboardRepository } from './leaderboard.repository';
+import {
+  LeaderboardPeriodSnapshot,
+  LeaderboardResponse,
+  ProviderLeaderboardEntry,
+  UserLeaderboardEntry,
+} from './leaderboard.types';
+import { AdjustScoreDto, ScoreAdjustmentQueryDto } from './dto/adjust-score.dto';
+import { ScoreAdjustment } from './entities/score-adjustment.entity';
 
-export interface LeaderboardEntry {
-  rank: number;
-  provider: string;
-  name: string | null;
-  avatar: string | null;
-  bio: string | null;
-  winRate: number;
-  totalPnL: number;
-  signalCount: number;
-  score: number;
-}
-
-export interface LeaderboardResponse {
-  leaderboard: LeaderboardEntry[];
-  period: LeaderboardPeriod;
-  cachedAt: string;
-}
+type LeaderboardSnapshot<T> = LeaderboardPeriodSnapshot<
+  T extends ProviderLeaderboardEntry
+    ? ProviderLeaderboardEntry
+    : UserLeaderboardEntry
+>;
 
 @Injectable()
 export class LeaderboardService {
   private readonly logger = new Logger(LeaderboardService.name);
   private readonly CACHE_TTL_SECONDS = 300; // 5 minutes
   private readonly CACHE_KEY_PREFIX = 'leaderboard';
+  private readonly SNAPSHOT_KEY_PREFIX = 'leaderboard:snapshot';
+  private readonly SNAPSHOT_TTL_SECONDS = 3600; // 1 hour
+  private readonly DEFAULT_LIMIT = 20;
+  private readonly DEFAULT_PAGE = 1;
+  private readonly DEFAULT_MIN_ACTIVITY = 3;
+  private readonly PERIODS = [
+    LeaderboardPeriod.DAILY,
+    LeaderboardPeriod.WEEKLY,
+    LeaderboardPeriod.MONTHLY,
+    LeaderboardPeriod.ALL_TIME,
+  ];
+  private refreshInProgress = false;
 
   constructor(
     @Inject(CACHE_MANAGER)
     private readonly cacheManager: Cache,
-
-    // Inject whatever ORM entities exist in the project.
-    // These are named generically — replace with actual entity names.
-    @InjectRepository('Signal')
-    private readonly signalRepository: Repository<any>,
-
-    @InjectRepository('Provider')
-    private readonly providerRepository: Repository<any>,
+    private readonly leaderboardRepository: LeaderboardRepository,
   ) {}
 
-  async getLeaderboard(
+  async getProviderLeaderboard(
     query: LeaderboardQueryDto,
-  ): Promise<LeaderboardResponse> {
+  ): Promise<LeaderboardResponse<ProviderLeaderboardEntry>> {
     const period = query.period ?? LeaderboardPeriod.ALL_TIME;
-    const limit = query.limit ?? 100;
+    const limit = query.limit ?? this.DEFAULT_LIMIT;
+    const page = query.page ?? this.DEFAULT_PAGE;
+    const minActivity = query.minActivity ?? this.DEFAULT_MIN_ACTIVITY;
 
-    const cacheKey = `${this.CACHE_KEY_PREFIX}:${period}:${limit}`;
+    const snapshot = await this.getSnapshot<ProviderLeaderboardEntry>(
+      'providers',
+      period,
+      minActivity,
+    );
+    if (snapshot) {
+      return this.paginateSnapshot(snapshot, period, limit, page);
+    }
 
-    const cached = await this.cacheManager.get<LeaderboardResponse>(cacheKey);
+    const cacheKey = `${this.CACHE_KEY_PREFIX}:providers:${period}:${limit}:${page}:${minActivity}`;
+    const cached = await this.cacheManager.get<
+      LeaderboardResponse<ProviderLeaderboardEntry>
+    >(cacheKey);
     if (cached) {
       return cached;
     }
 
-    const leaderboard = await this.computeLeaderboard(period, limit);
+    const leaderboard = await this.leaderboardRepository.aggregateProviderLeaderboard(
+      period,
+      limit,
+      page,
+      minActivity,
+    );
 
-    const response: LeaderboardResponse = {
+    const response: LeaderboardResponse<ProviderLeaderboardEntry> = {
       leaderboard,
       period,
       cachedAt: new Date().toISOString(),
+      page,
+      limit,
+      total: leaderboard.length,
     };
 
     await this.cacheManager.set(
@@ -77,156 +96,175 @@ export class LeaderboardService {
     return response;
   }
 
-  private async computeLeaderboard(
-    period: LeaderboardPeriod,
-    limit: number,
-  ): Promise<LeaderboardEntry[]> {
-    const dateFilter = this.getDateFilter(period);
+  async getUserLeaderboard(
+    query: LeaderboardQueryDto,
+  ): Promise<LeaderboardResponse<UserLeaderboardEntry>> {
+    const period = query.period ?? LeaderboardPeriod.ALL_TIME;
+    const limit = query.limit ?? this.DEFAULT_LIMIT;
+    const page = query.page ?? this.DEFAULT_PAGE;
+    const minActivity = query.minActivity ?? this.DEFAULT_MIN_ACTIVITY;
 
-    // Raw aggregation query — adjust table/column names to match your schema
-    const query = this.signalRepository
-      .createQueryBuilder('signal')
-      .select('signal.provider_address', 'provider')
-      .addSelect('COUNT(signal.id)', 'signalCount')
-      .addSelect(
-        `SUM(CASE WHEN signal.outcome = 'win' THEN 1 ELSE 0 END)::float / NULLIF(COUNT(signal.id), 0) * 100`,
-        'winRate',
-      )
-      .addSelect('COALESCE(SUM(signal.pnl), 0)', 'totalPnL')
-      .where('signal.status = :status', { status: 'closed' })
-      .groupBy('signal.provider_address')
-      .orderBy(
-        `(SUM(CASE WHEN signal.outcome = 'win' THEN 1 ELSE 0 END)::float / NULLIF(COUNT(signal.id), 0) * 100 * 0.5)
-         + (COALESCE(SUM(signal.pnl), 0) * 0.3)
-         + (COUNT(signal.id) * 0.2)`,
-        'DESC',
-      )
-      .limit(limit);
-
-    if (dateFilter) {
-      query.andWhere('signal.created_at >= :from', { from: dateFilter });
+    const snapshot = await this.getSnapshot<UserLeaderboardEntry>(
+      'users',
+      period,
+      minActivity,
+    );
+    if (snapshot) {
+      return this.paginateSnapshot(snapshot, period, limit, page);
     }
 
-    const rows: Array<{
-      provider: string;
-      signalCount: string;
-      winRate: string;
-      totalPnL: string;
-    }> = await query.getRawMany();
+    const cacheKey = `${this.CACHE_KEY_PREFIX}:users:${period}:${limit}:${page}:${minActivity}`;
+    const cached = await this.cacheManager.get<
+      LeaderboardResponse<UserLeaderboardEntry>
+    >(cacheKey);
+    if (cached) {
+      return cached;
+    }
 
-    // Fetch provider metadata in one query
-    const addresses = rows.map((r) => r.provider);
-    const providerMetaMap = await this.getProviderMetadata(addresses);
+    const leaderboard = await this.leaderboardRepository.aggregateUserLeaderboard(
+      period,
+      limit,
+      page,
+      minActivity,
+    );
 
-    return rows.map((row, index) => {
-      const winRate = parseFloat(row.winRate) || 0;
-      const totalPnL = parseFloat(row.totalPnL) || 0;
-      const signalCount = parseInt(row.signalCount, 10) || 0;
-      const score = this.computeScore(winRate, totalPnL, signalCount);
-      const meta = providerMetaMap.get(row.provider);
+    const response: LeaderboardResponse<UserLeaderboardEntry> = {
+      leaderboard,
+      period,
+      cachedAt: new Date().toISOString(),
+      page,
+      limit,
+      total: leaderboard.length,
+    };
 
-      return {
-        rank: index + 1,
-        provider: row.provider,
-        name: meta?.name ?? null,
-        avatar: meta?.avatar ?? null,
-        bio: meta?.bio ?? null,
-        winRate: Math.round(winRate * 100) / 100,
-        totalPnL: Math.round(totalPnL * 100) / 100,
-        signalCount,
-        score: Math.round(score * 100) / 100,
-      };
-    });
+    await this.cacheManager.set(
+      cacheKey,
+      response,
+      this.CACHE_TTL_SECONDS * 1000,
+    );
+
+    return response;
   }
 
-  private computeScore(
-    winRate: number,
-    totalPnL: number,
-    signalCount: number,
-  ): number {
-    return winRate * 0.5 + totalPnL * 0.3 + signalCount * 0.2;
-  }
+  @Cron('*/10 * * * *')
+  async refreshLeaderboardCache(): Promise<void> {
+    if (this.refreshInProgress) {
+      this.logger.log('Leaderboard refresh already in progress; skipping');
+      return;
+    }
 
-  private getDateFilter(period: LeaderboardPeriod): Date | null {
-    const now = new Date();
+    this.refreshInProgress = true;
+    this.logger.log('Refreshing leaderboard snapshots...');
 
-    switch (period) {
-      case LeaderboardPeriod.DAILY: {
-        const from = new Date(now);
-        from.setHours(0, 0, 0, 0);
-        return from;
+    try {
+      for (const period of this.PERIODS) {
+        try {
+          await this.buildProviderSnapshot(period);
+          await this.buildUserSnapshot(period);
+          this.logger.log(`Refreshed leaderboard snapshots for period: ${period}`);
+        } catch (error) {
+          this.logger.error(
+            `Failed to refresh leaderboard snapshots for period ${period}`,
+            error,
+          );
+        }
       }
-      case LeaderboardPeriod.WEEKLY: {
-        const from = new Date(now);
-        from.setDate(from.getDate() - 7);
-        from.setHours(0, 0, 0, 0);
-        return from;
-      }
-      case LeaderboardPeriod.ALL_TIME:
-      default:
-        return null;
+    } finally {
+      this.refreshInProgress = false;
     }
   }
 
-  private async getProviderMetadata(
-    addresses: string[],
-  ): Promise<Map<string, { name: string; avatar: string; bio: string }>> {
-    if (!addresses.length) return new Map();
-
-    const providers = await this.providerRepository
-      .createQueryBuilder('provider')
-      .select([
-        'provider.address',
-        'provider.name',
-        'provider.avatar',
-        'provider.bio',
-      ])
-      .where('provider.address IN (:...addresses)', { addresses })
-      .getMany();
-
-    return new Map(
-      providers.map((p) => [
-        p.address,
-        { name: p.name, avatar: p.avatar, bio: p.bio },
-      ]),
+  private async buildProviderSnapshot(period: LeaderboardPeriod): Promise<void> {
+    const entries = await this.leaderboardRepository.aggregateProviderLeaderboard(
+      period,
+      Number.MAX_SAFE_INTEGER,
+      this.DEFAULT_PAGE,
+      this.DEFAULT_MIN_ACTIVITY,
+    );
+    const snapshot: LeaderboardSnapshot<ProviderLeaderboardEntry> = {
+      entries: this.sortDeterministically(entries),
+      asOf: new Date().toISOString(),
+      complete: true,
+    };
+    await this.cacheManager.set(
+      this.snapshotKey('providers', period, this.DEFAULT_MIN_ACTIVITY),
+      snapshot,
+      this.SNAPSHOT_TTL_SECONDS * 1000,
     );
   }
 
-  // Runs every 10 minutes to pre-warm all period/limit combinations
-  @Cron('*/10 * * * *')
-  async refreshLeaderboardCache(): Promise<void> {
-    this.logger.log('Refreshing leaderboard cache...');
+  private async buildUserSnapshot(period: LeaderboardPeriod): Promise<void> {
+    const entries = await this.leaderboardRepository.aggregateUserLeaderboard(
+      period,
+      Number.MAX_SAFE_INTEGER,
+      this.DEFAULT_PAGE,
+      this.DEFAULT_MIN_ACTIVITY,
+    );
+    const snapshot: LeaderboardSnapshot<UserLeaderboardEntry> = {
+      entries: this.sortDeterministically(entries),
+      asOf: new Date().toISOString(),
+      complete: true,
+    };
+    await this.cacheManager.set(
+      this.snapshotKey('users', period, this.DEFAULT_MIN_ACTIVITY),
+      snapshot,
+      this.SNAPSHOT_TTL_SECONDS * 1000,
+    );
+  }
 
-    const periods = [
-      LeaderboardPeriod.DAILY,
-      LeaderboardPeriod.WEEKLY,
-      LeaderboardPeriod.ALL_TIME,
-    ];
-    const defaultLimit = 100;
-
-    for (const period of periods) {
-      try {
-        const leaderboard = await this.computeLeaderboard(period, defaultLimit);
-        const response: LeaderboardResponse = {
-          leaderboard,
-          period,
-          cachedAt: new Date().toISOString(),
-        };
-
-        const cacheKey = `${this.CACHE_KEY_PREFIX}:${period}:${defaultLimit}`;
-        await this.cacheManager.set(
-          cacheKey,
-          response,
-          this.CACHE_TTL_SECONDS * 1000,
-        );
-
-        this.logger.log(`Refreshed leaderboard cache for period: ${period}`);
-      } catch (error) {
-        this.logger.error(
-          `Failed to refresh leaderboard cache for period ${period}`,
-          error,
-        );
-      }
+  private async getSnapshot<T>(
+    kind: 'providers' | 'users',
+    period: LeaderboardPeriod,
+    minActivity: number,
+  ): Promise<LeaderboardSnapshot<T> | null> {
+    const snapshot = await this.cacheManager.get<LeaderboardSnapshot<T>>(
+      this.snapshotKey(kind, period, minActivity),
+    );
+    if (snapshot && snapshot.complete) {
+      return snapshot;
     }
+    return null;
+  }
+
+  private snapshotKey(
+    kind: 'providers' | 'users',
+    period: LeaderboardPeriod,
+    minActivity: number,
+  ): string {
+    return `${this.SNAPSHOT_KEY_PREFIX}:${kind}:${period}:${minActivity}`;
+  }
+
+  private paginateSnapshot<T>(
+    snapshot: LeaderboardSnapshot<T>,
+    period: LeaderboardPeriod,
+    limit: number,
+    page: number,
+  ): LeaderboardResponse<T> {
+    const start = (page - 1) * limit;
+    const leaderboard = snapshot.entries.slice(start, start + limit);
+    return {
+      leaderboard,
+      period,
+      cachedAt: snapshot.asOf,
+      page,
+      limit,
+      total: snapshot.entries.length,
+    };
+  }
+
+  private sortDeterministically<T extends { rank?: number; score?: number; id?: string }>(
+    entries: T[],
+  ): T[] {
+    return [...entries].sort((a, b) => {
+      const scoreDiff = (b.score ?? 0) - (a.score ?? 0);
+      if (scoreDiff !== 0) {
+        return scoreDiff;
+      }
+      const rankDiff = (a.rank ?? 0) - (b.rank ?? 0);
+      if (rankDiff !== 0) {
+        return rankDiff;
+      }
+      return (a.id ?? '').localeCompare(b.id ?? '');
+    });
   }
 }

@@ -28,10 +28,7 @@ export class GoogleAuthController {
     const { user, isNew } = await this.googleOauthService.findOrCreateUser(
       req.user as GoogleProfile,
     );
-    const tokens = await this.authService.completeLogin(user.id, {
-      method: 'google',
-      ipAddress: req.ip,
-    });
+    const tokens = await this.authService.loginWithOAuth(user, 'google', req);
     return { ...tokens, isNewUser: isNew };
   }
 }

@@ -1,5 +1,5 @@
-import { AuditLog } from './audit-log.entity';
-import { AuditAction, AuditStatus } from './audit-log.entity';
+import { AuditLog } from './entities/audit-log.entity';
+import { AuditAction, AuditStatus } from './entities/audit-log.entity';
 
 describe('AuditLog Entity', () => {
   let log: AuditLog;

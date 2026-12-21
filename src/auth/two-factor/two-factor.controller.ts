@@ -9,28 +9,35 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { TwoFactorService } from './two-factor.service';
-import { AuditService } from '../../audit-log/audit.service';
-import { AuditAction } from '../../audit-log/audit-log.entity';
+import { RecoveryCodeService } from './recovery-code.service';
 import { Enable2faDto } from '../dto/enable-2fa.dto';
 import { Verify2faDto } from '../dto/verify-2fa.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import {
+  AUTH_THROTTLE,
   RateLimit,
   RateLimitTier,
 } from '../../common/decorators/rate-limit.decorator';
+import { RejectDuplicateJsonKeys } from '../../common/decorators/reject-duplicate-json-keys.decorator';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; email: string };
 }
 
+@ApiTags('auth')
 @Controller('auth/2fa')
+@Throttle(AUTH_THROTTLE)
+@RejectDuplicateJsonKeys()
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class TwoFactorController {
   constructor(
     private readonly twoFactorService: TwoFactorService,
-    private readonly auditService: AuditService,
+    private readonly recoveryCodeService: RecoveryCodeService,
   ) {}
 
   /**
@@ -45,8 +52,8 @@ export class TwoFactorController {
 
   /**
    * POST /auth/2fa/enable
-   * Generates a TOTP secret, returning the otpauth QR code URI and backup codes.
-   * 2FA becomes active once confirmed via POST /auth/2fa/enable/confirm.
+   * Generates a TOTP secret and returns the otpauth QR code URI.
+   * Confirm with POST /auth/2fa/enable/confirm, which activates 2FA and returns backup codes.
    */
   @Post('enable')
   @HttpCode(HttpStatus.OK)
@@ -58,13 +65,13 @@ export class TwoFactorController {
     return {
       ...result,
       message:
-        'Scan the QR code, then confirm with POST /auth/2fa/enable/confirm. Store your backup codes safely.',
+        'Scan the QR code, then call POST /auth/2fa/enable/confirm with a valid TOTP code to receive backup codes.',
     };
   }
 
   /**
    * POST /auth/2fa/enable/confirm
-   * Confirms the first TOTP code and activates 2FA.
+   * Verifies the first TOTP code, activates 2FA and returns one-time backup codes.
    */
   @Post('enable/confirm')
   @HttpCode(HttpStatus.OK)
@@ -73,14 +80,7 @@ export class TwoFactorController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: Enable2faDto,
   ) {
-    await this.twoFactorService.confirmEnrollment(req.user.id, dto);
-    await this.auditService.log({
-      userId: req.user.id,
-      action: AuditAction.TWO_FA_ENABLED,
-      resource: 'auth',
-      ipAddress: req.ip,
-    });
-    return { enabled: true, message: '2FA enabled successfully.' };
+    return this.confirmEnrollment(req, dto);
   }
 
   /**
@@ -104,7 +104,7 @@ export class TwoFactorController {
   @Post('enroll')
   @HttpCode(HttpStatus.OK)
   async initiateEnrollment(@Req() req: AuthenticatedRequest) {
-    const { qrCodeDataUrl, manualEntryKey, backupCodes } =
+    const { qrCodeDataUrl, manualEntryKey } =
       await this.twoFactorService.initiateEnrollment(
         req.user.id,
         req.user.email,
@@ -112,7 +112,6 @@ export class TwoFactorController {
     return {
       qrCodeDataUrl,
       manualEntryKey,
-      backupCodes,
       message:
         'Scan the QR code with your authenticator app, then call POST /auth/2fa/enroll/confirm with a valid TOTP code.',
     };
@@ -150,7 +149,7 @@ export class TwoFactorController {
   @HttpCode(HttpStatus.OK)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 60 })
   async verify(@Req() req: AuthenticatedRequest, @Body() dto: Verify2faDto) {
-    await this.twoFactorService.verify(req.user.id, dto);
+    await this.twoFactorService.verify(req.user.id, dto, req.ip);
     return { verified: true };
   }
 
@@ -162,14 +161,18 @@ export class TwoFactorController {
   @HttpCode(HttpStatus.OK)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 60 })
   async disable(@Req() req: AuthenticatedRequest, @Body() dto: Verify2faDto) {
-    await this.twoFactorService.disable(req.user.id, dto);
-    await this.auditService.log({
-      userId: req.user.id,
-      action: AuditAction.TWO_FA_DISABLED,
-      resource: 'auth',
-      ipAddress: req.ip,
-    });
+    await this.twoFactorService.disable(req.user.id, dto, req.ip);
     return { message: '2FA has been disabled.' };
+  }
+
+  /**
+   * GET /auth/2fa/backup-codes/status
+   * Returns remaining recovery code count and generation timestamp.
+   * Does NOT expose any hashes or plaintext codes.
+   */
+  @Get('backup-codes/status')
+  async getRecoveryCodeStatus(@Req() req: AuthenticatedRequest) {
+    return this.recoveryCodeService.getStatus(req.user.id);
   }
 
   /**
@@ -187,6 +190,7 @@ export class TwoFactorController {
     const { backupCodes } = await this.twoFactorService.regenerateBackupCodes(
       req.user.id,
       dto,
+      req.ip,
     );
     return {
       message: 'Backup codes regenerated. Previous codes are now invalid.',
