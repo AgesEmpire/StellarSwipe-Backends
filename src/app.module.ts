@@ -117,6 +117,10 @@ import { WatchlistModule } from './watchlist/watchlist.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { TracingModule } from './tracing/tracing.module';
 import { SearchModule } from './search/search.module';
+import { InterestsModule } from './interests/interests.module';
+import { GeolocationModule } from './geolocation/geolocation.module';
+import { UserPhotosModule } from './user-photos/user-photos.module';
+import { MatchesModule } from './matches/matches.module';
 
 @Module({
   imports: [
@@ -308,6 +312,10 @@ import { SearchModule } from './search/search.module';
     TracingModule,
     TenancyModule,
     SearchModule,
+    InterestsModule,
+    GeolocationModule,
+    UserPhotosModule,
+    MatchesModule,
   ],
   controllers: [],
   providers: [

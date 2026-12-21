@@ -41,7 +41,7 @@ export class WebsocketGateway
 
   async handleConnection(@ConnectedSocket() client: Socket): Promise<void> {
     try {
-      const user = this.wsJwtGuard.validateSocket(client);
+      const user = await this.wsJwtGuard.validateSocket(client);
 
       await client.join(this.socketManager.getUserRoom(user.sub));
       await client.join(SocketRoom.SIGNALS_FEED);

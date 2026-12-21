@@ -56,7 +56,7 @@ services:
     command: npm run start:dev
 
   postgres:
-    image: postgres:15-alpine
+    image: postgis/postgis:15-3.4-alpine
     container_name: stellarswipe-postgres
     profiles:
       - db-only
