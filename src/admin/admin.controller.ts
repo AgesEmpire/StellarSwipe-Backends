@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Delete, Param, Query, Body, UseGuards, Request, Post, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Put, Delete, Param, Query, Body, UseGuards, Request, Post, Patch, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
 import { AdminManagementService } from './admin.service';
 import { UserManagementQueryDto, SuspendUserDto } from './dto/user-management.dto';
@@ -118,6 +118,26 @@ export class AdminController {
     ) {
         const adminId = req.user?.id || 'system-admin-id';
         return this.adminService.removeSignal(adminId, id, dto);
+    }
+
+    // --- CONTENT MODERATION QUEUE (Reports) ---
+
+    @Get('reports')
+    @ApiOperation({ summary: 'List user reports for moderation review' })
+    async getReports(@Query() query: any) {
+        return this.adminService.getReports(query);
+    }
+
+    @Patch('reports/:id')
+    @ApiOperation({ summary: 'Update a report status (reviewed, actioned, dismissed)' })
+    @ApiParam({ name: 'id', description: 'Report ID' })
+    async updateReport(
+        @Request() req: any,
+        @Param('id') id: string,
+        @Body() dto: any
+    ) {
+        const adminId = req.user?.id || 'system-admin-id';
+        return this.adminService.updateReport(adminId, id, dto);
     }
 
     // --- ANALYTICS DASHBOARD (Delegated to Analytics Module) ---
