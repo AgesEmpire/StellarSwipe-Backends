@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters';
 import { LOCAL_UPLOADS_DIR } from './storage/local-storage.provider';
 import { AVATAR_KEY_PREFIX } from './users/avatar/avatar.service';
 import { setupSwagger } from './config/swagger.config';
@@ -442,6 +443,10 @@ async function bootstrap() {
       transform: true,
     }),
   );
+
+  // Registered here rather than as an APP_FILTER so it takes precedence over
+  // filters provided by individual modules.
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   if (docsEnabled) {
     setupSwagger(app);

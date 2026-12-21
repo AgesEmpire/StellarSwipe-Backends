@@ -1,6 +1,6 @@
 import { Injectable, Logger, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { Notification } from './entities/notification.entity';
@@ -322,7 +322,7 @@ export class NotificationsService {
 
   /**
    * Count the unread notifications for the authenticated user. The unread
-   * definition matches the inbox API (read state is `isRead === false`), and
+   * definition matches the inbox API (`readAt` is not set), and
    * the query is always scoped to the requesting user so one user can never
    * observe another user's unread count.
    *
@@ -340,7 +340,7 @@ export class NotificationsService {
 
     const where: Record<string, unknown> = {
       userId,
-      isRead: false,
+      readAt: IsNull(),
     };
 
     if (filters.type !== undefined) {
@@ -390,6 +390,34 @@ export class NotificationsService {
     }
 
     try {
-      client
+      client.send(frame);
+    } catch (error) {
+      this.wsOutboundBuffers.delete(client);
+      this.logger.warn(
+        `Failed to send WebSocket frame: ${(error as Error).message}`,
+      );
+      return 'dropped';
+    }
 
-/* … truncated 1427 chars — edit only what you need near the top … */
+    // Track the frame until the client drains its buffer.
+    buffer.push(frame);
+    this.wsOutboundBuffers.set(client, buffer);
+    return 'sent';
+  }
+
+  /**
+   * Release buffered frames for a client once it has drained, or when it
+   * disconnects. Keeps the per-client buffer from growing without bound.
+   */
+  releaseWebSocketBuffer(client: NotificationWebSocketClient): void {
+    this.wsOutboundBuffers.delete(client);
+  }
+
+  /**
+   * Number of frames currently buffered for a client. Exposed for tests and
+   * operational visibility into slow-client behavior.
+   */
+  getWebSocketBufferedCount(client: NotificationWebSocketClient): number {
+    return this.wsOutboundBuffers.get(client)?.length ?? 0;
+  }
+}

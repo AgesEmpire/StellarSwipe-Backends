@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import {
@@ -269,23 +269,23 @@ export class NotificationService implements OnModuleInit {
     return saved;
   }
 
-  async findForUser(
+  /**
+   * List a user's unread notifications, newest first. Read state is tracked by
+   * `readAt` rather than `status`, which also records delivery progress.
+   */
+  async findUnreadForUser(
     userId: string,
     page: number = 1,
     limit: number = 20,
   ): Promise<{ data: Notification[]; total: number; unread: number }> {
     const [data, total] = await this.notificationRepository.findAndCount({
-      where: { userId },
+      where: { userId, readAt: IsNull() },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
 
-    const unread = await this.notificationRepository.count({
-      where: { userId, status: NotificationStatus.PENDING },
-    });
-
-    return { data, total, unread };
+    return { data, total, unread: total };
   }
 
   async markAsRead(id: string, userId: string): Promise<Notification> {

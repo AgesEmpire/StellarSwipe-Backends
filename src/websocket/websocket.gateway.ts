@@ -190,17 +190,19 @@ export class WebsocketGateway
     }
   }
 
-  /** Issue #1334: API key scopes are carried on the validated socket user. */
+  /**
+   * Issue #1334: API key scopes are carried on the validated socket user.
+   * Session JWTs carry no scopes; they represent the user and are not limited.
+   */
   private hasRequiredScopes(
     user: { scopes?: string[] },
     required: string[] = this.getRequiredScopesForConnection(),
   ): boolean {
-    if (required.length === 0) {
+    if (required.length === 0 || user.scopes === undefined) {
       return true;
     }
 
-    const granted = user?.scopes ?? [];
-    return required.every((scope) => granted.includes(scope));
+    return required.every((scope) => user.scopes.includes(scope));
   }
 
   private closeUnauthorized(client: Socket): void {
