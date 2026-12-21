@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { TaxReportQueryDto } from './dto/tax-report-query.dto';
 import { TaxReportResultDto } from './dto/tax-report-result.dto';
 import { CapitalGainsCalculator } from './calculators/capital-gains.calculator';
@@ -6,6 +7,9 @@ import { IRSForm8949Formatter } from './formatters/irs-form-8949.formatter';
 import { PdfReportFormatter } from './formatters/pdf-report.formatter';
 import { TaxReportConfigurationService } from './tax-report-configuration.service';
 import { TaxLedgerRepository } from './tax-ledger.repository';
+import { TaxLedgerEntry, TaxReportManifest } from './tax-report.types';
+
+export const TAX_CALCULATION_VERSION = 'capital-gains-v1';
 
 @Injectable()
 export class TaxReportService {
@@ -28,10 +32,16 @@ export class TaxReportService {
       periodTo,
     );
     // Only finalized ledger entries are included; all other states remain excluded.
+    const entries = this.ledgerRepository.findBySaleYear(query.taxYear);
+    const manifest: TaxReportManifest = {
+      sourcePeriod: { from: periodFrom, to: periodTo },
+      inputSnapshotId: this.buildInputSnapshotId(entries),
+      calculationVersion: TAX_CALCULATION_VERSION,
+    };
     const calculator = new CapitalGainsCalculator();
     const report = calculator.calculate(
       query,
-      this.ledgerRepository.findBySaleYear(query.taxYear),
+      entries,
       mappingSet.classifications,
       {
         jurisdiction: query.jurisdiction,

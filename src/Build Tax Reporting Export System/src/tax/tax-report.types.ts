@@ -31,3 +31,12 @@ export interface TaxMappingSet {
   effectiveTo: string;
   classifications: Record<string, string>;
 }
+
+export interface TaxReportManifest {
+  sourcePeriod: {
+    from: string;
+    to: string;
+  };
+  inputSnapshotId: string;
+  calculationVersion: string;
+}

@@ -9,6 +9,7 @@ export class CapitalGainsCalculator {
     entries: TaxLedgerEntry[],
     classifications: Record<string, string>,
     metadata: TaxReportResultDto['metadata'],
+    manifest: TaxReportResultDto['manifest'],
   ): TaxReportResultDto {
     const transactions = entries
       .filter(
@@ -49,6 +50,7 @@ export class CapitalGainsCalculator {
     );
 
     return {
+      manifest,
       taxYear: query.taxYear,
       method: query.method,
       transactions,
