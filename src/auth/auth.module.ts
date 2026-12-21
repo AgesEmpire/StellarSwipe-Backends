@@ -16,6 +16,9 @@ import { UsersModule } from '../users/users.module';
 import { TwoFactor } from './two-factor/entities/two-factor.entity';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import { TwoFactorController } from './two-factor/two-factor.controller';
+import { GoogleStrategy } from './strategies/google.strategy';
+import { GoogleOauthService } from './social/google-oauth.service';
+import { GoogleAuthController } from './social/google-auth.controller';
 
 @Module({
   imports: [
@@ -34,13 +37,15 @@ import { TwoFactorController } from './two-factor/two-factor.controller';
     TypeOrmModule.forFeature([User, SocialConnection, TwoFactor]),
     UsersModule,
   ],
-  controllers: [AuthController, SocialAuthController, TwoFactorController],
+  controllers: [AuthController, SocialAuthController, TwoFactorController, GoogleAuthController],
   providers: [
     AuthService,
     JwtStrategy,
     JwtAuthGuard,
     TwitterOauthService,
     TwoFactorService,
+    GoogleStrategy,
+    GoogleOauthService,
   ],
   exports: [AuthService, JwtAuthGuard, TwitterOauthService, TwoFactorService],
 })

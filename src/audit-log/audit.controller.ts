@@ -18,8 +18,8 @@ import {
   ApiParam,
 } from '@nestjs/swagger';
 import { AuditService, AuditLogPage } from './audit.service';
-import { AuditQueryDto } from './dto/audit-query.dto';
-import { AuditLog } from './entities/audit-log.entity';
+import { AuditQueryDto } from './audit-query.dto';
+import { AuditLog } from './audit-log.entity';
 
 /**
  * Audit Controller — read-only query surface for audit logs.

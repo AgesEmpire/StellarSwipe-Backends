@@ -2,8 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, Between, DeleteQueryBuilder } from 'typeorm';
 import { AuditService } from './audit.service';
-import { AuditLog, AuditAction, AuditStatus } from './entities/audit-log.entity';
-import { AuditQueryDto, CreateAuditLogDto } from './dto/audit-query.dto';
+import { AuditLog, AuditAction, AuditStatus } from './audit-log.entity';
+import { AuditQueryDto, CreateAuditLogDto } from './audit-query.dto';
 
 const mockQueryBuilder = {
   delete: jest.fn().mockReturnThis(),

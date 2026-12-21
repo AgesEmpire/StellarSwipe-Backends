@@ -8,12 +8,17 @@ import * as crypto from 'crypto';
 import { VerifySignatureDto } from './dto/verify-signature.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { UsersService } from '../users/users.service';
+import { TwoFactorService } from './two-factor/two-factor.service';
+import { AuditService } from '../audit-log/audit.service';
+import { AuditAction, AuditStatus } from '../audit-log/audit-log.entity';
 
 @Injectable()
 export class AuthService {
     constructor(
         private jwtService: JwtService,
         private usersService: UsersService,
+        private twoFactorService: TwoFactorService,
+        private auditService: AuditService,
         @Inject(CACHE_MANAGER) private cacheManager: Cache,
     ) { }
 
@@ -27,7 +32,9 @@ export class AuthService {
         return { message };
     }
 
-    async verifySignature(dto: VerifySignatureDto): Promise<{ accessToken: string }> {
+    async verifySignature(
+        dto: VerifySignatureDto,
+    ): Promise<{ accessToken: string; refreshToken: string }> {
         const { publicKey, signature, message } = dto;
 
         // 1. Retrieve challenge from Redis
@@ -53,16 +60,63 @@ export class AuthService {
             throw new UnauthorizedException('Signature verification failed');
         }
 
-        // 3. Clear challenge after successful verification (prevent replay)
-        await this.cacheManager.del(`auth_challenge:${publicKey}`);
-
-        // 4. Find or create user
+        // 3. Find or create user
         const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
 
-        // 5. Generate JWT using Internal User ID
-        const payload: JwtPayload = { sub: user.id };
-        const accessToken = this.jwtService.sign(payload);
+        // 4. Enforce TOTP when 2FA is enabled (challenge kept so the client can retry)
+        if (await this.twoFactorService.isEnabled(user.id)) {
+            if (!dto.totpCode && !dto.backupCode) {
+                throw new UnauthorizedException({
+                    message: 'Two-factor authentication code required',
+                    twoFactorRequired: true,
+                });
+            }
+            try {
+                await this.twoFactorService.verify(user.id, {
+                    token: dto.totpCode,
+                    backupCode: dto.backupCode,
+                });
+            } catch (error) {
+                await this.auditService.log({
+                    userId: user.id,
+                    action: AuditAction.LOGIN_FAILED,
+                    resource: 'auth',
+                    status: AuditStatus.FAILURE,
+                    errorMessage: 'Invalid 2FA code',
+                });
+                throw error;
+            }
+        }
 
-        return { accessToken };
+        // 5. Clear challenge after successful verification (prevent replay)
+        await this.cacheManager.del(`auth_challenge:${publicKey}`);
+
+        // 6. Issue JWT pair using Internal User ID
+        return this.completeLogin(user.id, { method: 'wallet' });
+    }
+
+    /**
+     * Issue an access/refresh token pair and record the login in the audit log.
+     */
+    async completeLogin(
+        userId: string,
+        meta: { method: string; ipAddress?: string },
+    ): Promise<{ accessToken: string; refreshToken: string }> {
+        const payload: JwtPayload = { sub: userId };
+        const accessToken = this.jwtService.sign(payload);
+        const refreshToken = this.jwtService.sign(
+            { ...payload, type: 'refresh' },
+            { expiresIn: '7d' },
+        );
+
+        await this.auditService.log({
+            userId,
+            action: AuditAction.LOGIN,
+            resource: 'auth',
+            ipAddress: meta.ipAddress,
+            metadata: { method: meta.method },
+        });
+
+        return { accessToken, refreshToken };
     }
 }

@@ -2,8 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { AuditController } from './audit.controller';
 import { AuditService } from './audit.service';
-import { AuditLog, AuditAction, AuditStatus } from './entities/audit-log.entity';
-import { AuditQueryDto } from './dto/audit-query.dto';
+import { AuditLog, AuditAction, AuditStatus } from './audit-log.entity';
+import { AuditQueryDto } from './audit-query.dto';
 
 const mockAuditService = () => ({
   query: jest.fn(),

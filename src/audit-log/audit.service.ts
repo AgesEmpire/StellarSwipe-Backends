@@ -6,8 +6,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, FindOptionsWhere, LessThan } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { AuditLog, AuditAction, AuditStatus } from './entities/audit-log.entity';
-import { AuditQueryDto, CreateAuditLogDto } from './dto/audit-query.dto';
+import { AuditLog, AuditAction, AuditStatus } from './audit-log.entity';
+import { AuditQueryDto, CreateAuditLogDto } from './audit-query.dto';
 
 const SENSITIVE_FIELDS = [
   'password',

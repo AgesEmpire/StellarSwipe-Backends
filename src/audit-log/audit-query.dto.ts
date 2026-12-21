@@ -1,7 +1,7 @@
 import { IsEnum, IsOptional, IsUUID, IsDateString, IsInt, Min, Max, IsString } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { AuditAction, AuditStatus } from '../entities/audit-log.entity';
+import { AuditAction, AuditStatus } from './audit-log.entity';
 
 export class AuditQueryDto {
   @ApiPropertyOptional({ description: 'Filter by user ID' })

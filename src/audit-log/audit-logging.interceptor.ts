@@ -9,9 +9,9 @@ import { Reflector } from '@nestjs/core';
 import { Observable, throwError } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { Request } from 'express';
-import { AuditService } from '../audit.service';
-import { AuditAction, AuditStatus } from '../entities/audit-log.entity';
-import { CreateAuditLogDto } from '../dto/audit-query.dto';
+import { AuditService } from './audit.service';
+import { AuditAction, AuditStatus } from './audit-log.entity';
+import { CreateAuditLogDto } from './audit-query.dto';
 
 export const AUDIT_ACTION_KEY = 'auditAction';
 export const AUDIT_RESOURCE_KEY = 'auditResource';

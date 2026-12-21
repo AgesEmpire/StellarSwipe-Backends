@@ -1,4 +1,5 @@
 import {
+    Optional,
     Injectable,
     NotFoundException,
     ConflictException,
@@ -10,6 +11,8 @@ import { UserPreference } from './entities/user-preference.entity';
 import { Session } from './entities/session.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
+import { AuditService } from '../audit-log/audit.service';
+import { AuditAction } from '../audit-log/audit-log.entity';
 
 @Injectable()
 export class UsersService {
@@ -20,6 +23,7 @@ export class UsersService {
         private readonly preferenceRepository: Repository<UserPreference>,
         @InjectRepository(Session)
         private readonly sessionRepository: Repository<Session>,
+        @Optional() private readonly auditService?: AuditService,
     ) { }
 
     async createUser(createUserDto: CreateUserDto): Promise<User> {
@@ -129,6 +133,12 @@ export class UsersService {
     async softDelete(walletAddress: string): Promise<void> {
         const user = await this.findByWalletAddress(walletAddress);
         await this.userRepository.softDelete(user.id);
+        await this.auditService?.log({
+            userId: user.id,
+            action: AuditAction.ACCOUNT_DELETED,
+            resource: 'user',
+            resourceId: user.id,
+        });
     }
 
     async createSession(

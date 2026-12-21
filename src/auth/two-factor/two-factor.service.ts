@@ -111,7 +111,12 @@ export class TwoFactorService {
   async initiateEnrollment(
     userId: string,
     userEmail: string,
-  ): Promise<{ qrCodeDataUrl: string; manualEntryKey: string }> {
+  ): Promise<{
+    qrCodeDataUrl: string;
+    otpauthUrl: string;
+    manualEntryKey: string;
+    backupCodes: string[];
+  }> {
     const existing = await this.twoFactorRepo.findOne({ where: { userId } });
     if (existing?.enabled) {
       throw new BadRequestException('2FA is already enabled for this account.');
@@ -126,15 +131,22 @@ export class TwoFactorService {
 
     const encryptedSecret = this.encrypt(secretObj.base32);
 
+    // Backup codes are issued up-front; they become usable once 2FA is confirmed
+    const backupCodes = this.generateBackupCodes();
+    const hashedCodes = await Promise.all(
+      backupCodes.map((code) => bcrypt.hash(code, BCRYPT_ROUNDS)),
+    );
+
     if (existing) {
       existing.secret = encryptedSecret;
+      existing.backupCodes = hashedCodes;
       existing.enabled = false;
       await this.twoFactorRepo.save(existing);
     } else {
       const record = this.twoFactorRepo.create({
         userId,
         secret: encryptedSecret,
-        backupCodes: [],
+        backupCodes: hashedCodes,
         enabled: false,
       });
       await this.twoFactorRepo.save(record);
@@ -145,7 +157,9 @@ export class TwoFactorService {
 
     return {
       qrCodeDataUrl,
+      otpauthUrl,
       manualEntryKey: secretObj.base32,
+      backupCodes,
     };
   }
 
@@ -185,13 +199,15 @@ export class TwoFactorService {
 
     await this.clearRateLimit(userId);
 
-    // Generate 10 plaintext backup codes and store hashed versions
-    const plaintextCodes = this.generateBackupCodes();
-    const hashedCodes = await Promise.all(
-      plaintextCodes.map((code) => bcrypt.hash(code, BCRYPT_ROUNDS)),
-    );
+    // Backup codes were normally issued at enrollment; generate them if missing
+    let plaintextCodes: string[] = [];
+    if (!record.backupCodes?.length) {
+      plaintextCodes = this.generateBackupCodes();
+      record.backupCodes = await Promise.all(
+        plaintextCodes.map((code) => bcrypt.hash(code, BCRYPT_ROUNDS)),
+      );
+    }
 
-    record.backupCodes = hashedCodes;
     record.enabled = true;
     record.enabledAt = new Date();
     await this.twoFactorRepo.save(record);
