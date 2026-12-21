@@ -7,6 +7,8 @@ import { SessionManagerService } from './session/session-manager.service';
 import { AuthChallengeDto } from './dto/auth-challenge.dto';
 import { VerifySignatureDto } from './dto/verify-signature.dto';
 import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { UserProfileDto } from '../users/dto/user-profile.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { UnlockAccountDto } from './dto/unlock-account.dto';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
@@ -47,12 +49,24 @@ export class AuthController {
     @Post('register')
     @HttpCode(HttpStatus.CREATED)
     @ApiOperation({ summary: 'Register a new user' })
-    @ApiResponse({ status: 201, description: 'User successfully registered' })
+    @ApiResponse({ status: 201, description: 'User successfully registered', type: UserProfileDto })
     @ApiResponse({ status: 400, description: 'Bad Request' })
+    @ApiResponse({ status: 409, description: 'Email or username is already in use' })
     @ApiResponse({ status: 429, description: 'Too many registration attempts — see Retry-After header' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 5, window: 60, keyBy: ['email'], accountLimit: 3, accountWindow: 300 })
-    async register(@Body() dto: RegisterDto) {
+    async register(@Body() dto: RegisterDto): Promise<UserProfileDto> {
         return this.authService.register(dto);
+    }
+
+    @Post('login')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Log in with email and password' })
+    @ApiResponse({ status: 200, description: 'Signed JWT access token and refresh token issued' })
+    @ApiResponse({ status: 401, description: 'Invalid email or password' })
+    @ApiResponse({ status: 429, description: 'Too many attempts — see Retry-After header' })
+    @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60, keyBy: ['email'], accountLimit: 10, accountWindow: 900 })
+    async login(@Body() dto: LoginDto, @Req() req: Request) {
+        return this.authService.login(dto, req);
     }
 
     @Post('forgot-password')

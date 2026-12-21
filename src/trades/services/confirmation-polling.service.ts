@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SorobanRpc } from '@stellar/stellar-sdk';
 import { Trade, TradeStatus } from '../entities/trade.entity';
+import { applyTradeTransition } from '../entities/trade-state-machine';
 import { StellarConfigService } from '../../config/stellar.service';
 import { NotificationService } from '../../notifications/notification.service';
 import { NotificationChannel } from '../../notifications/entities/notification.entity';
@@ -80,9 +81,8 @@ export class ConfirmationPollingService {
   // ---------------------------------------------------------------------------
 
   private async handleConfirmed(trade: Trade, txHash: string): Promise<PollResult> {
-    trade.status = TradeStatus.CONFIRMED;
+    applyTradeTransition(trade, TradeStatus.CONFIRMED);
     trade.transactionHash = txHash;
-    trade.executedAt = trade.executedAt ?? new Date();
     await this.tradeRepo.save(trade);
 
     await this.notify(trade, 'Trade Confirmed', `Your trade has been confirmed on-chain.`);
@@ -91,7 +91,7 @@ export class ConfirmationPollingService {
   }
 
   private async handleFailed(trade: Trade, reason: string): Promise<PollResult> {
-    trade.status = TradeStatus.FAILED;
+    applyTradeTransition(trade, TradeStatus.FAILED);
     trade.errorMessage = reason;
     await this.tradeRepo.save(trade);
 
@@ -113,7 +113,7 @@ export class ConfirmationPollingService {
     }
 
     const reason = `Confirmation timed out after ${MAX_POLL_ATTEMPTS} attempts`;
-    trade.status = TradeStatus.FAILED;
+    applyTradeTransition(trade, TradeStatus.FAILED);
     trade.errorMessage = reason;
     await this.tradeRepo.save(trade);
 

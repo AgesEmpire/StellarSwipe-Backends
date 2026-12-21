@@ -37,7 +37,7 @@ export class SocialAuthController {
 
         const user = await this.twitterService.handleTwitterLogin(mockProfile, 'mock_access_token', 'mock_refresh_token');
 
-        const payload = { sub: user.id };
+        const payload = { sub: user.id, userId: user.id, email: user.email };
         const accessToken = this.jwtService.sign(payload);
 
         // In a real app, you'd redirect to frontend with the token

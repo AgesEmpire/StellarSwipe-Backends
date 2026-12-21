@@ -20,6 +20,11 @@ export interface ResolvedCopySettings {
   takeProfitPct: number | null;
   /** Whether SELL signals are copied too. */
   copySells: boolean;
+  /**
+   * Minimum execution value in the follower's account currency (#1519).
+   * Allocations below this value are skipped before submission.
+   */
+  minExecutionValue: number | null;
 }
 
 export type CopySettingsInput = Partial<ResolvedCopySettings>;

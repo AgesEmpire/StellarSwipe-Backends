@@ -12,6 +12,8 @@ import {
   ProviderLeaderboardEntry,
   UserLeaderboardEntry,
 } from './leaderboard.types';
+import { AdjustScoreDto, ScoreAdjustmentQueryDto } from './dto/adjust-score.dto';
+import { ScoreAdjustment } from './entities/score-adjustment.entity';
 
 interface LeaderboardSnapshot<T> {
   entries: T[];

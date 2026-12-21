@@ -128,6 +128,8 @@ import { PrivacyModule } from './privacy/privacy.module';
 import { TracingModule } from './tracing/tracing.module';
 import { SearchModule } from './search/search.module';
 import { DiscoveryModule } from './discovery/discovery.module';
+import { AiFeedbackModule } from './ai-feedback/ai-feedback.module';
+import { AiAssistantModule } from './ai-assistant/ai-assistant.module';
 import { SupportTicketTimelineModule } from './support/support-ticket-timeline.module';
 import { SwipesModule } from './swipes/swipes.module';
 import { MatchesModule } from './matches/matches.module';
@@ -430,6 +432,7 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     TenancyModule,
     SearchModule,
     DiscoveryModule,
+    AiFeedbackModule,
     SupportTicketTimelineModule,
     SwipesModule,
     MatchesModule,

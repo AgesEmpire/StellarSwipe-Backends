@@ -76,9 +76,12 @@ function isValidOriginPattern(origin: string): boolean {
   }
 }
 
-function resolveCorsOptions(): { origin: string[] | boolean; credentials: boolean } {
-  const credentials = String(process.env.CORS_CREDENTIALS ?? '').toLowerCase() === 'true';
-  const origins = parseAllowedOrigins(process.env.CORS_ORIGINS);
+function resolveCorsOptions(
+  configService: ConfigService,
+): { origin: string[] | boolean; credentials: boolean } {
+  const credentials =
+    String(configService.get<string | boolean>('CORS_CREDENTIALS') ?? '').toLowerCase() === 'true';
+  const origins = parseAllowedOrigins(configService.get<string>('CORS_ORIGINS'));
 
   for (const origin of origins) {
     if (!isValidOriginPattern(origin)) {
@@ -97,8 +100,9 @@ function resolveCorsOptions(): { origin: string[] | boolean; credentials: boolea
   return { origin: origins, credentials };
 }
 
-function resolveMaxJsonDepth(): number {
-  const raw = process.env.MAX_JSON_DEPTH;
+function resolveMaxJsonDepth(configService: ConfigService): number {
+  const configured = configService.get<string | number>('MAX_JSON_DEPTH');
+  const raw = configured === undefined || configured === null ? undefined : String(configured);
   if (raw === undefined || raw.trim() === '') {
     return DEFAULT_MAX_JSON_DEPTH;
   }
@@ -154,7 +158,7 @@ function createJsonDepthGuard(maxDepth: number) {
 function resolveDocsEnabled(configService: ConfigService): boolean {
   const raw = configService.get<string | boolean>('app.docsEnabled');
   if (raw === undefined || raw === null || raw === '') {
-    return !PRODUCTION_ENVIRONMENTS.includes(process.env.NODE_ENV ?? '');
+    return !PRODUCTION_ENVIRONMENTS.includes(configService.get<string>('NODE_ENV') ?? '');
   }
   if (typeof raw === 'boolean') {
     return raw;
@@ -413,8 +417,8 @@ async function bootstrap() {
 
   const docsEnabled = resolveDocsEnabled(configService);
   const trustedProxies = resolveTrustedProxyRanges(configService);
-  const maxJsonDepth = resolveMaxJsonDepth();
-  const corsOptions = resolveCorsOptions();
+  const maxJsonDepth = resolveMaxJsonDepth(configService);
+  const corsOptions = resolveCorsOptions(configService);
 
   app.use(rejectAmbiguousHeaders);
   app.use(createJsonDepthGuard(maxJsonDepth));
@@ -448,7 +452,7 @@ async function bootstrap() {
     setupSwagger(app);
   }
 
-  await app.listen(process.env.PORT ? Number(process.env.PORT) : 3000);
+  await app.listen(Number(configService.get<number>('PORT') ?? 3000));
 }
 
 bootstrap();

@@ -56,6 +56,7 @@ export interface ValidatedEnvironment {
   STELLAR_HORIZON_READ_MAX_QUEUE: number;
   STELLAR_HORIZON_WRITE_MAX_CONCURRENT: number;
   STELLAR_HORIZON_WRITE_MAX_QUEUE: number;
+  STELLAR_FEE_STATS_MAX_AGE_SECONDS: number;
   JWT_SECRET: string;
   JWT_EXPIRES_IN: string;
   JWT_EXPIRATION?: string;
@@ -169,6 +170,7 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
     .min(0)
     .max(10000)
     .default(25),
+  STELLAR_FEE_STATS_MAX_AGE_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
 
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_EXPIRES_IN: Joi.string().default('7d'),
@@ -183,6 +185,16 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
   SENTRY_TRACES_SAMPLE_RATE: Joi.number().min(0).max(1).default(0.1),
 
   ENCRYPTION_KEY: Joi.string().min(32).required(),
+  ENCRYPTION_KEY_PREVIOUS: Joi.string().optional().allow(''),
+
+  NPLUS1_MAX_QUERIES: Joi.number().integer().min(1).max(1000).default(25),
+  NPLUS1_MAX_QUERY_TIME_MS: Joi.number().integer().min(1).default(1000),
+  NPLUS1_LOG_IN_PRODUCTION: Joi.boolean().default(false),
+
+  WEBHOOK_SIGNING_KEY: Joi.string().min(32).optional().allow(''),
+  MPESA_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
+  PAYSTACK_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
+  NOTIFICATION_RECEIPT_WEBHOOK_SECRET: Joi.string().min(32).optional().allow(''),
 })
   // Cross-field constraints
   .when(Joi.object({ NODE_ENV: Joi.valid('mainnet') }).unknown(), {
@@ -201,7 +213,17 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
       return helpers.message({ custom: 'ENCRYPTION_KEY must differ from JWT_SECRET' });
     }
     return value;
-  });
+  })
+  // Per-provider outbound concurrency limits, including the OUTBOUND_DEFAULT_*
+  // fallbacks (see src/http/provider-concurrency.config.ts).
+  .pattern(
+    /^OUTBOUND_[A-Z0-9_]+_MAX_CONCURRENT$/,
+    Joi.number().integer().min(1).max(1000),
+  )
+  .pattern(
+    /^OUTBOUND_[A-Z0-9_]+_MAX_QUEUE$/,
+    Joi.number().integer().min(0).max(10000),
+  );
 
 export interface EnvironmentVariables {
   NODE_ENV: 'development' | 'testnet' | 'mainnet';
@@ -231,31 +253,30 @@ export interface EnvironmentVariables {
 }
 
 /**
+ * Formats every Joi validation failure as one line per field so a missing or
+ * invalid variable is obvious from the startup error alone.
+ */
+function formatConfigErrors(error: Joi.ValidationError): string {
+  return error.details
+    .map((d) => `  - ${d.path.join('.') || '(root)'}: ${d.message}`)
+    .join('\n');
+}
+
+/**
  * ConfigModule `validate` hook: returns typed, defaulted values or throws a
  * single error listing every invalid field so deployments fail before serving traffic.
  */
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
-  ENCRYPTION_KEY_PREVIOUS: Joi.string().optional().allow(''),
-
-  NPLUS1_MAX_QUERIES: Joi.number().integer().min(1).max(1000).default(25),
-  NPLUS1_MAX_QUERY_TIME_MS: Joi.number().integer().min(1).default(1000),
-  NPLUS1_LOG_IN_PRODUCTION: Joi.boolean().default(false),
-
-  WEBHOOK_SIGNING_KEY: Joi.string().min(32).optional().allow(''),
-  MPESA_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
-  PAYSTACK_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
-  NOTIFICATION_RECEIPT_WEBHOOK_SECRET: Joi.string().min(32).optional().allow(''),
-})
-  // Per-provider outbound concurrency limits, including the OUTBOUND_DEFAULT_*
-  // fallbacks (see src/http/provider-concurrency.config.ts).
-  .pattern(
-    /^OUTBOUND_[A-Z0-9_]+_MAX_CONCURRENT$/,
-    Joi.number().integer().min(1).max(1000),
-  )
-  .pattern(
-    /^OUTBOUND_[A-Z0-9_]+_MAX_QUEUE$/,
-    Joi.number().integer().min(0).max(10000),
-  );
+  const { error, value } = configSchema.validate(config, {
+    allowUnknown: true,
+    abortEarly: false,
+    convert: true,
+  });
+  if (error) {
+    throw new Error(`Invalid runtime configuration:\n${formatConfigErrors(error)}`);
+  }
+  return value as EnvironmentVariables;
+}
 
 export function validateEnvironment(
   config: Record<string, unknown>,
@@ -266,17 +287,7 @@ export function validateEnvironment(
     convert: true,
   });
   if (error) {
-    const fields = error.details
-      .map((d) => `  - ${d.path.join('.') || '(root)'}: ${d.message}`)
-      .join('\n');
-    throw new Error(`Invalid runtime configuration:\n${fields}`);
+    throw new Error(`Invalid application configuration:\n${formatConfigErrors(error)}`);
   }
-  return value as EnvironmentVariables;
-
-  if (error) {
-    const messages = error.details.map((detail) => detail.message).join('; ');
-    throw new Error(`Invalid application configuration: ${messages}`);
-  }
-
   return value as ValidatedEnvironment;
 }
