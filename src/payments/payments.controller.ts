@@ -19,6 +19,7 @@ import { PaymentAuditService } from './payment-audit.service';
 import { Request } from 'express';
 import { FeatureFlagGuard } from '../feature-flags/guards/feature-flag.guard';
 import { RequireFlag } from '../feature-flags/decorators/require-flag.decorator';
+import { UsersService } from '../users/users.service';
 
 @ApiTags('payments')
 @Controller('payments')
@@ -28,6 +29,7 @@ export class PaymentsController {
   constructor(
     private readonly gatewayFactory: PaymentGatewayFactory,
     private readonly paymentAuditService: PaymentAuditService,
+    private readonly usersService: UsersService,
   ) {}
 
   @Post()
@@ -66,6 +68,38 @@ export class PaymentsController {
       );
       throw error;
     }
+  }
+
+  @Post('checkout')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 30, window: 60 })
+  async createCheckoutSession(
+    @Body() dto: CreatePaymentDto,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user?.id;
+    const gateway = this.gatewayFactory.getGateway('stripe');
+
+    const payment = await gateway.createPayment(
+      dto.amount,
+      dto.currency,
+      { ...(dto.metadata ?? {}), userId, type: 'premium_subscription' },
+    );
+
+    await this.paymentAuditService.logPaymentCreated({
+      userId,
+      paymentId: payment.id,
+      amount: dto.amount,
+      currency: dto.currency,
+      gateway: 'stripe',
+    });
+
+    return {
+      success: true,
+      url: (payment as any).checkoutUrl ?? (payment as any).url,
+      payment,
+    };
   }
 
   @Post(':id/confirm')
@@ -116,20 +150,56 @@ export class PaymentsController {
     return result;
   }
 
-  @Post('webhooks/stripe')
+  @Post('webhook')
   @RateLimit({ tier: RateLimitTier.PUBLIC, limit: 120, window: 60 })
   async handleStripeWebhook(
     @Headers('stripe-signature') signature: string,
     @Req() req: RawBodyRequest<Request>,
   ) {
-    const gateway = this.gatewayFactory.getDefaultGateway();
+    const gateway = this.gatewayFactory.getGateway('stripe');
 
     try {
       const event = await gateway.handleWebhook(signature, req.rawBody);
+      await this.applySubscriptionEvent(event);
       return { received: true, event: event.type };
     } catch (error) {
       this.logger.error(`Webhook error: ${error.message}`);
       throw error;
+    }
+  }
+
+  @Post('webhooks/stripe')
+  @RateLimit({ tier: RateLimitTier.PUBLIC, limit: 120, window: 60 })
+  async handleStripeWebhookLegacy(
+    @Headers('stripe-signature') signature: string,
+    @Req() req: RawBodyRequest<Request>,
+  ) {
+    return this.handleStripeWebhook(signature, req);
+  }
+
+  private async applySubscriptionEvent(event: any): Promise<void> {
+    const data = event?.data?.object ?? {};
+    const userId = data?.metadata?.userId ?? data?.client_reference_id;
+    if (!userId) {
+      return;
+    }
+
+    switch (event.type) {
+      case 'checkout.session.completed':
+      case 'invoice.payment_succeeded': {
+        const expiry = data?.subscription_details?.period_end
+          ? new Date(data.subscription_details.period_end * 1000)
+          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        await this.usersService.updateSubscription(userId, 'premium', expiry);
+        break;
+      }
+      case 'customer.subscription.deleted':
+      case 'invoice.payment_failed': {
+        await this.usersService.updateSubscription(userId, 'free', null);
+        break;
+      }
+      default:
+        break;
     }
   }
 }
