@@ -35,6 +35,6 @@ USER nestjs
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3000/api/v1/health', (r) => { if (r.statusCode !== 200) throw new Error(r.statusCode) })"
+  CMD node -e "require('http').get('http://localhost:3000/v1/health', (r) => { if (r.statusCode !== 200) throw new Error(r.statusCode) })"
 
 CMD ["sh", "-c", "npm run migration:run && node dist/main.js"]

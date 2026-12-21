@@ -16,10 +16,10 @@ describe('Signals API (Integration)', () => {
     await app.close();
   });
 
-  describe('POST /api/v1/signals', () => {
+  describe('POST /v1/signals', () => {
     it('should create a signal', async () => {
       return request(app.getHttpServer())
-        .post('/api/v1/signals')
+        .post('/v1/signals')
         .set('Authorization', `Bearer ${jwtToken}`)
         .send(signalFixture())
         .expect(201)
@@ -30,17 +30,17 @@ describe('Signals API (Integration)', () => {
 
     it('should reject invalid signal', async () => {
       return request(app.getHttpServer())
-        .post('/api/v1/signals')
+        .post('/v1/signals')
         .set('Authorization', `Bearer ${jwtToken}`)
         .send({ baseAsset: 'INVALID' })
         .expect(400);
     });
   });
 
-  describe('GET /api/v1/signals', () => {
+  describe('GET /v1/signals', () => {
     it('should return signals list', async () => {
       return request(app.getHttpServer())
-        .get('/api/v1/signals')
+        .get('/v1/signals')
         .expect(200)
         .expect((res) => {
           expect(Array.isArray(res.body)).toBe(true);

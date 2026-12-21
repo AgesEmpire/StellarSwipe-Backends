@@ -8,7 +8,7 @@ export class VersionResolverMiddleware implements NestMiddleware {
   constructor(private readonly versionManager: VersionManagerService) {}
 
   use(req: Request, res: Response, next: NextFunction) {
-    const urlVersion = req.path.match(/\/api\/v(\d+)\//)?.[1];
+    const urlVersion = req.path.match(/^\/v(\d+)(?:\/|$)/)?.[1];
     const headerVersion = req.headers['api-version'] as string;
     
     const requestedVersion = urlVersion || headerVersion || this.versionManager.getDefaultVersion();
@@ -17,7 +17,7 @@ export class VersionResolverMiddleware implements NestMiddleware {
       const metadata = this.versionManager.getVersionMetadata(requestedVersion);
       if (metadata?.sunsetDate) res.setHeader('Sunset', metadata.sunsetDate);
       if (metadata?.successorVersion) {
-        res.setHeader('Link', `</api/v${metadata.successorVersion}>; rel="successor-version"`);
+        res.setHeader('Link', `</v${metadata.successorVersion}>; rel="successor-version"`);
       }
       throw new GoneException(
         `API Version ${requestedVersion} was sunset${metadata?.sunsetDate ? ` on ${metadata.sunsetDate}` : ''}.` +
@@ -45,7 +45,7 @@ export class VersionResolverMiddleware implements NestMiddleware {
           res.setHeader('Sunset', metadata.sunsetDate);
         }
         if (metadata.successorVersion) {
-          res.setHeader('Link', `</api/v${metadata.successorVersion}>; rel="successor-version"`);
+          res.setHeader('Link', `</v${metadata.successorVersion}>; rel="successor-version"`);
         }
       }
     }

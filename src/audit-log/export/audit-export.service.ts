@@ -25,6 +25,6 @@ export class AuditExportService {
   }
 
   getDownloadLink(jobId: string): string {
-    return `/api/v1/audit/export/download/${jobId}`;
+    return `/v1/audit/export/download/${jobId}`;
   }
 }

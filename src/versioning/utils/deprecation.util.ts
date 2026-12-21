@@ -12,7 +12,7 @@ export function applyDeprecationHeaders(res: Response, metadata: VersionMetadata
   }
   
   if (metadata.successorVersion) {
-    const successorUrl = `/api/v${metadata.successorVersion}`;
+    const successorUrl = `/v${metadata.successorVersion}`;
     res.setHeader('Link', `<${successorUrl}>; rel="successor-version"`);
   }
 }

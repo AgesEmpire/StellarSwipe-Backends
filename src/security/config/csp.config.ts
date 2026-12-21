@@ -35,7 +35,7 @@ export const cspConfig = registerAs('csp', () => ({
     'frame-ancestors': ["'none'"],
     'base-uri': ["'self'"],
     'form-action': ["'self'"],
-    'report-uri': ['/api/v1/csp-report'],
+    'report-uri': ['/v1/csp-report'],
   } as CspDirectives,
   additionalHeaders: {
     'X-Frame-Options': 'DENY',

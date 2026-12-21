@@ -13,7 +13,7 @@ describe('Provider Flow (E2E)', () => {
 
     // Setup: Create provider user
     const registerResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({
         walletAddress,
         username: 'provider',
@@ -35,7 +35,7 @@ describe('Provider Flow (E2E)', () => {
 
     // Step 2: Create signal
     const signalResponse = await request(app.getHttpServer())
-      .post('/api/v1/signals')
+      .post('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .send({
         baseAsset: 'USDC',
@@ -55,7 +55,7 @@ describe('Provider Flow (E2E)', () => {
 
     // Step 3: Verify signal appears in feed
     const feedResponse = await request(app.getHttpServer())
-      .get('/api/v1/signals')
+      .get('/v1/signals')
       .expect(200);
 
     const signalInFeed = feedResponse.body.find(s => s.id === signalId);
@@ -63,7 +63,7 @@ describe('Provider Flow (E2E)', () => {
 
     // Step 4: Check provider stats
     const statsResponse = await request(app.getHttpServer())
-      .get('/api/v1/providers/stats')
+      .get('/v1/providers/stats')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -71,7 +71,7 @@ describe('Provider Flow (E2E)', () => {
 
     // Step 5: Update signal
     const updateResponse = await request(app.getHttpServer())
-      .patch(`/api/v1/signals/${signalId}`)
+      .patch(`/v1/signals/${signalId}`)
       .set('Authorization', `Bearer ${token}`)
       .send({
         status: 'CLOSED',
@@ -83,7 +83,7 @@ describe('Provider Flow (E2E)', () => {
 
   it('should reject invalid signal data', async () => {
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/signals')
+      .post('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .send({
         baseAsset: 'INVALID',
@@ -96,7 +96,7 @@ describe('Provider Flow (E2E)', () => {
 
   it('should handle AI validation failure', async () => {
     const lowConfidenceResponse = await request(app.getHttpServer())
-      .post('/api/v1/signals')
+      .post('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .send({
         baseAsset: 'USDC',

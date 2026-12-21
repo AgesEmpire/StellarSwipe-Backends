@@ -21,7 +21,7 @@ describe('Trade Execution (E2E)', () => {
     app = await createTestApp();
 
     const res = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({ walletAddress, username: 'tradeuser', email: 'trade@example.com' });
 
     token = res.body.token;
@@ -36,7 +36,7 @@ describe('Trade Execution (E2E)', () => {
   it('should submit a trade and return a PENDING record', async () => {
     // Seed a signal to trade against
     const signalRes = await request(app.getHttpServer())
-      .post('/api/v1/signals')
+      .post('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .send({
         baseAsset: 'USDC',
@@ -60,7 +60,7 @@ describe('Trade Execution (E2E)', () => {
     }
 
     const tradeRes = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({ signalId, amount: 50, walletAddress })
       .expect(201);
@@ -70,7 +70,7 @@ describe('Trade Execution (E2E)', () => {
 
     // Verify the trade is retrievable
     const getRes = await request(app.getHttpServer())
-      .get(`/api/v1/trades/${tradeRes.body.id}`)
+      .get(`/v1/trades/${tradeRes.body.id}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -81,14 +81,14 @@ describe('Trade Execution (E2E)', () => {
 
   it('should return 401 when no auth token is provided', async () => {
     await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .send({ signalId: 'any', amount: 10, walletAddress })
       .expect(401);
   });
 
   it('should return 400 when required fields are missing', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({}) // no signalId, no amount
       .expect(400);
@@ -98,7 +98,7 @@ describe('Trade Execution (E2E)', () => {
 
   it('should return 400 or 404 for a non-existent signal', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({ signalId: '00000000-0000-0000-0000-000000000000', amount: 10, walletAddress });
 

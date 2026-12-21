@@ -24,7 +24,7 @@ import { ApiOperation, ApiTags, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 @ApiTags('AI Assistant / Chatbot')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
-@Controller('api/v1/ai-assistant')
+@Controller('ai-assistant')
 export class ChatBotController {
   private readonly logger = new Logger(ChatBotController.name);
 

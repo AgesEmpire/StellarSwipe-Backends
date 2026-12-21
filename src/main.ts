@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
@@ -419,6 +419,10 @@ async function bootstrap() {
   const trustedProxies = resolveTrustedProxyRanges(configService);
   const maxJsonDepth = resolveMaxJsonDepth(configService);
   const corsOptions = resolveCorsOptions(configService);
+
+  // Serve every route under /v1. To introduce v2, annotate the new handlers with
+  // @Version('2') (see docs/API_VERSIONING.md); everything else stays on v1.
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
   app.use(rejectAmbiguousHeaders);
   app.use(createJsonDepthGuard(maxJsonDepth));
