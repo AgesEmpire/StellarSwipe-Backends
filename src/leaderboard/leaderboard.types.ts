@@ -35,3 +35,27 @@ export interface LeaderboardResponse<T extends LeaderboardEntry = LeaderboardEnt
   limit: number;
   total: number;
 }
+
+/**
+ * Stable, persisted boundary for a completed leaderboard period.
+ * Once generated for a completed period the snapshot is immutable, so
+ * rankings do not shift on later requests (e.g. late-arriving events).
+ */
+export interface LeaderboardPeriodSnapshot<T extends LeaderboardEntry = LeaderboardEntry> {
+  kind: 'providers' | 'users';
+  period: LeaderboardPeriod;
+  /** Inclusive start of the period window (ISO-8601). */
+  periodStart: string;
+  /** Exclusive end of the period window (ISO-8601). */
+  periodEnd: string;
+  /** Ranking inputs the snapshot was computed from. */
+  rankingInputs: {
+    minActivity: number;
+    limit: number;
+    page: number;
+  };
+  /** Timestamp the snapshot was generated (ISO-8601). */
+  generatedAt: string;
+  entries: T[];
+  complete: boolean;
+}

@@ -8,6 +8,7 @@ import {
 } from './dto/leaderboard-query.dto';
 import { LeaderboardRepository } from './leaderboard.repository';
 import {
+  LeaderboardPeriodSnapshot,
   LeaderboardResponse,
   ProviderLeaderboardEntry,
   UserLeaderboardEntry,
@@ -15,11 +16,11 @@ import {
 import { AdjustScoreDto, ScoreAdjustmentQueryDto } from './dto/adjust-score.dto';
 import { ScoreAdjustment } from './entities/score-adjustment.entity';
 
-interface LeaderboardSnapshot<T> {
-  entries: T[];
-  asOf: string;
-  complete: boolean;
-}
+type LeaderboardSnapshot<T> = LeaderboardPeriodSnapshot<
+  T extends ProviderLeaderboardEntry
+    ? ProviderLeaderboardEntry
+    : UserLeaderboardEntry
+>;
 
 @Injectable()
 export class LeaderboardService {

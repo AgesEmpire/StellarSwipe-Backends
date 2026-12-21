@@ -94,6 +94,22 @@ export class AchievementsService implements OnModuleInit {
   /** userId → current consecutive win streak */
   private winStreaks = new Map<string, number>();
 
+  /**
+   * Idempotency ledger for domain events: `${eventKey}::${eventId}` → true.
+   * Replayed deliveries of the same event are ignored so counters and awards
+   * are never applied twice.
+   */
+  private processedEvents = new Set<string>();
+
+  /** Returns true the first time an event is seen, false on replay. */
+  private markEventProcessed(eventKey: string, eventId?: string): boolean {
+    if (!eventId) return true;
+    const key = `${eventKey}::${eventId}`;
+    if (this.processedEvents.has(key)) return false;
+    this.processedEvents.add(key);
+    return true;
+  }
+
   constructor(
     @InjectRepository(Achievement)
     private readonly achievementRepo: Repository<Achievement>,
@@ -150,7 +166,13 @@ export class AchievementsService implements OnModuleInit {
   // ─── Event handlers (called by the listener) ──────────────────────────────
 
   async handleTradeExecuted(payload: TradeExecutedPayload) {
-    const { userId, profit, holdDays } = payload;
+    const { userId, tradeId, profit, holdDays } = payload;
+
+    // 0. Idempotency: ignore replayed deliveries of the same trade event
+    if (!this.markEventProcessed('trade.executed', tradeId)) {
+      this.logger.debug(`Ignoring replayed trade.executed for trade ${tradeId}`);
+      return;
+    }
 
     // 1. Update win streak
     const previousStreak = this.winStreaks.get(userId) ?? 0;
@@ -174,14 +196,26 @@ export class AchievementsService implements OnModuleInit {
   }
 
   async handleSignalCreated(payload: SignalCreatedPayload) {
-    const { userId } = payload;
+    const { userId, signalId } = payload;
+
+    if (!this.markEventProcessed('signal.created', signalId)) {
+      this.logger.debug(`Ignoring replayed signal.created for signal ${signalId}`);
+      return;
+    }
+
     const count = (await this.getUserMetric(userId, 'signal_count')) + 1;
     await this.setUserMetric(userId, 'signal_count', count);
     await this.evaluateAchievement(userId, 'provider', count, 1);
   }
 
   async handleSignalCopied(payload: SignalCopiedPayload) {
-    const { providerId, totalCopies } = payload;
+    const { providerId, signalId, totalCopies } = payload;
+
+    if (!this.markEventProcessed('signal.copied', signalId)) {
+      this.logger.debug(`Ignoring replayed signal.copied for signal ${signalId}`);
+      return;
+    }
+
     await this.evaluateAchievement(providerId, 'popular', totalCopies, 100);
   }
 
