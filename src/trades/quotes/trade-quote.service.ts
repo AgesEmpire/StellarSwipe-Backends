@@ -67,7 +67,25 @@ export interface TradeQuoteResponse {
   estimatedTotal: string;
   sufficientLiquidity: boolean;
   generatedAt: string;
+  /** Server-time instant after which this quote must not be used (#1528). */
+  expiresAt: string;
   source: QuoteSourceDetails;
+}
+
+/** How long a quote stays valid, measured on server time (#1528). */
+export const TRADE_QUOTE_TTL_MS = 15_000;
+
+/**
+ * True when a quote's server-issued expiry has passed. Expiry is always
+ * evaluated against server time, never a client-supplied clock (#1528).
+ */
+export function isQuoteExpired(
+  expiresAt: Date | string,
+  now: Date = new Date(),
+): boolean {
+  const expiry = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
+  if (Number.isNaN(expiry.getTime())) return true;
+  return expiry.getTime() <= now.getTime();
 }
 
 const SAFE_SOURCE_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -127,6 +145,7 @@ export class TradeQuoteService {
 
       attempts.push({ source: id, outcome: 'selected' });
       const fallback = attempts.length > 1;
+      const generatedAt = now();
       if (fallback) {
         this.logger.warn(`Quote for ${request.baseAsset}/${request.counterAsset} served by fallback source ${id}`);
       }
@@ -139,7 +158,10 @@ export class TradeQuoteService {
         referencePrice: fx(quote.referencePrice),
         estimatedTotal: fx(quote.price * request.amount),
         sufficientLiquidity: quote.sufficientLiquidity,
-        generatedAt: now().toISOString(),
+        generatedAt: generatedAt.toISOString(),
+        expiresAt: new Date(
+          generatedAt.getTime() + TRADE_QUOTE_TTL_MS,
+        ).toISOString(),
         source: {
           selected: id,
           preferred,

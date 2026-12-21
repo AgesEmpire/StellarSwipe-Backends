@@ -51,6 +51,15 @@ export class ExecuteTradeDto {
   @IsString()
   @IsOptional()
   walletAddress?: string;
+
+  /**
+   * Server-issued quote expiry echoed back by the client (#1528). When
+   * present it is compared against server time before any funds are
+   * reserved or jobs are queued; client clocks are never trusted.
+   */
+  @IsString()
+  @IsOptional()
+  quoteExpiresAt?: string;
 }
 
 export class CloseTradeDto {
