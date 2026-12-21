@@ -225,16 +225,49 @@ export class PnlCalculatorService {
     return (lot.entryPrice - currentPrice) * lot.quantityRemaining - lot.entryFeeRemaining;
   }
 
+  /**
+   * Fee-allocation policy (#1535).
+   *
+   * Execution fees are allocated to the quantity they were charged on, so
+   * realized P&L always reflects fees and the sum of allocated fees across
+   * partial and complete closes reconciles to the underlying execution
+   * records without double counting:
+   *
+   * - Entry fee: `trade.feeAmount` is charged on the full entry quantity and
+   *   is spread pro-rata over the quantity still open. Each close (partial or
+   *   complete) consumes `entryFeeRemaining * (closedQty / openQty)`; the
+   *   remainder stays attached to the open lot and is realized on the final
+   *   close, so the last close absorbs any rounding residual.
+   * - Exit fee: charged per close execution. A partial close records its own
+   *   fee on the child trade (`parentTradeId` set) and the parent keeps the
+   *   remaining quantity with no exit fee; a complete close records the fee
+   *   on the trade itself. Fees are therefore counted exactly once.
+   * - Multiple fee assets: fees are expressed in the trade's counter asset
+   *   (the quote currency of the P&L), so they are subtracted directly from
+   *   realized P&L regardless of which asset the fee was paid in.
+   */
   private getEntryFee(trade: Trade): number {
     return Number(trade.feeAmount || 0);
   }
 
   private getExitFee(trade: Trade): number {
-    if (trade.metadata && typeof trade.metadata['exitFee'] === 'number') {
-      return Number(trade.metadata['exitFee']);
+    const metadata = trade.metadata;
+    if (metadata) {
+      const raw = metadata['exitFee'] ?? metadata['exit_fee'];
+      if (typeof raw === 'number') {
+        return raw;
+      }
+      if (typeof raw === 'string' && raw.trim() !== '') {
+        const parsed = Number(raw);
+        if (!Number.isNaN(parsed)) {
+          return parsed;
+        }
+      }
     }
-    if (trade.metadata && typeof trade.metadata['exit_fee'] === 'number') {
-      return Number(trade.metadata['exit_fee']);
+    // A partial-close child trade carries its own execution fee in
+    // `feeAmount`; the parent keeps the remaining quantity and no exit fee.
+    if (trade.parentTradeId) {
+      return Number(trade.feeAmount || 0);
     }
     return 0;
   }
