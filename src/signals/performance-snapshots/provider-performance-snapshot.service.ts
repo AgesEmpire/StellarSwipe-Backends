@@ -37,6 +37,12 @@ export interface SnapshotMetrics {
   totalCopiers: number;
 }
 
+/**
+ * Version of the aggregation logic in `aggregateSignals` (#1595). Bump this
+ * whenever the calculation changes so stored snapshots remain interpretable.
+ */
+export const METRIC_VERSION = '1';
+
 /** Tolerated clock skew when checking that asOf is not in the future. */
 const FUTURE_SKEW_MS = 5_000;
 
@@ -135,7 +141,7 @@ export class ProviderPerformanceSnapshotService {
     }
 
     const metrics = await this.computeMetrics(input.providerId, window.start, asOf);
-    await this.upsert(input.providerId, window, asOf, metrics);
+    await this.upsert(input.providerId, window, asOf, metrics, now);
 
     const stored = await this.snapshotRepository.findOne({ where: key });
     if (!stored) {
