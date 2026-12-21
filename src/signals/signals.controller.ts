@@ -17,6 +17,7 @@ import {
   Request,
   Req,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SignalsService } from './signals.service';
 import { PremiumSignalService } from './premium-signal.service';
 import {
@@ -31,7 +32,9 @@ import { IdempotencyInterceptor } from '../common/interceptors/idempotency.inter
 import { RequireIdempotencyKeyGuard } from '../common/guards/require-idempotency-key.guard';
 import { RequireScopes } from '../api-keys/decorators/require-scopes.decorator';
 import { ApiKeyScope } from '../api-keys/enums/api-key-scope.enum';
+import { ProviderIngestionQuotaInterceptor } from './quota/provider-ingestion-quota.interceptor';
 
+@ApiTags('signals')
 @Controller('signals')
 @UseInterceptors(IdempotencyInterceptor)
 export class SignalsController {
@@ -49,10 +52,16 @@ export class SignalsController {
    * Returns 400 if the header is missing, 409 if a concurrent duplicate is detected.
    *
    * Issue #861 — idempotency key support
+   *
+   * Issue #1622 — per-provider ingestion quota. Every response carries
+   * X-RateLimit-Limit/-Remaining/-Reset; once the quota is used up the
+   * request gets 429 with Retry-After and a body naming the limit and
+   * reset time. Idempotent replays do not consume quota.
    */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(RequireIdempotencyKeyGuard)
+  @UseInterceptors(ProviderIngestionQuotaInterceptor)
   @RequireScopes(ApiKeyScope.SIGNALS_WRITE)
   async createSignal(
     @Body() body: CreateSignalDto,
@@ -89,6 +98,19 @@ export class SignalsController {
   }
 
   /**
+   * POST /signals/preview
+   *
+   * Runs the same DTO normalization and business validations as publication
+   * without creating a signal, emitting events or triggering notifications.
+   */
+  @Post('preview')
+  @HttpCode(HttpStatus.OK)
+  @RequireScopes(ApiKeyScope.SIGNALS_WRITE)
+  async previewSignal(@Body() body: CreateSignalDto): Promise<Signal> {
+    return this.signalsService.preview(body);
+  }
+
+  /**
    * GET /signals
    *
    * Paginated signal feed. Supports both cursor-based and offset pagination.
@@ -105,6 +127,7 @@ export class SignalsController {
   }
 
   @Get(':id')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.SIGNALS_READ)
   async getSignal(
@@ -120,6 +143,7 @@ export class SignalsController {
   }
 
   @Get('feed/premium')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.SIGNALS_READ)
   getPremiumFeed(@Request() req: any) {
@@ -127,6 +151,7 @@ export class SignalsController {
   }
 
   @Post('premium/subscribe')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.CREATED)
   subscribe(@Body() dto: SubscribePremiumDto, @Request() req: any) {
@@ -134,12 +159,14 @@ export class SignalsController {
   }
 
   @Get('premium/subscriptions')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   getSubscriptions(@Request() req: any) {
     return this.premiumSignalService.getSubscriptions(req.user.id);
   }
 
   @Patch(':id/premium')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   updatePremium(
     @Param('id', ParseUUIDPipe) id: string,

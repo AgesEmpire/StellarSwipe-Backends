@@ -31,6 +31,8 @@ export interface ValidatedEnvironment {
   DATABASE_READ_TIMEOUT_MS: number;
   DATABASE_WRITE_TIMEOUT_MS: number;
   BULL_SHUTDOWN_GRACE_PERIOD_MS: number;
+  QUEUE_CONCURRENCY_LATENCY_SENSITIVE: number;
+  QUEUE_CONCURRENCY_BACKGROUND: number;
   DATABASE_STATEMENT_TIMEOUT: number;
   DATABASE_MAX_QUERY_TIME: number;
   REDIS_HOST: string;
@@ -54,9 +56,11 @@ export interface ValidatedEnvironment {
   STELLAR_HORIZON_READ_MAX_QUEUE: number;
   STELLAR_HORIZON_WRITE_MAX_CONCURRENT: number;
   STELLAR_HORIZON_WRITE_MAX_QUEUE: number;
+  STELLAR_FEE_STATS_MAX_AGE_SECONDS: number;
   JWT_SECRET: string;
   JWT_EXPIRES_IN: string;
   JWT_EXPIRATION?: string;
+  PASSWORD_HASH_ROUNDS: number;
   XAI_API_KEY: string;
   XAI_MODEL: string;
   SENTRY_DSN?: string;
@@ -70,6 +74,7 @@ export interface ValidatedEnvironment {
   WEBHOOK_SIGNING_KEY?: string;
   MPESA_WEBHOOK_SECRET?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
+  NOTIFICATION_RECEIPT_WEBHOOK_SECRET?: string;
 }
 
 export const configSchema = Joi.object<ValidatedEnvironment>({
@@ -109,6 +114,16 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
     .min(100)
     .default(2000),
   BULL_SHUTDOWN_GRACE_PERIOD_MS: Joi.number().integer().min(0).max(900000).default(30000),
+  QUEUE_CONCURRENCY_LATENCY_SENSITIVE: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .default(10),
+  QUEUE_CONCURRENCY_BACKGROUND: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .default(2),
   DATABASE_STATEMENT_TIMEOUT: Joi.number().integer().min(1000).default(10000),
   DATABASE_MAX_QUERY_TIME: Joi.number().integer().min(1).default(10000),
 
@@ -155,10 +170,12 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
     .min(0)
     .max(10000)
     .default(25),
+  STELLAR_FEE_STATS_MAX_AGE_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
 
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_EXPIRES_IN: Joi.string().default('7d'),
   JWT_EXPIRATION: Joi.string().optional().allow(''),
+  PASSWORD_HASH_ROUNDS: Joi.number().integer().min(10).max(15).default(10),
 
   XAI_API_KEY: Joi.string().required(),
   XAI_MODEL: Joi.string().default('grok-2-1212'),
@@ -177,7 +194,89 @@ export const configSchema = Joi.object<ValidatedEnvironment>({
   WEBHOOK_SIGNING_KEY: Joi.string().min(32).optional().allow(''),
   MPESA_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
   PAYSTACK_WEBHOOK_SECRET: Joi.string().min(16).optional().allow(''),
-});
+  NOTIFICATION_RECEIPT_WEBHOOK_SECRET: Joi.string().min(32).optional().allow(''),
+})
+  // Cross-field constraints
+  .when(Joi.object({ NODE_ENV: Joi.valid('mainnet') }).unknown(), {
+    then: Joi.object({
+      STELLAR_NETWORK: Joi.valid('public').required().messages({
+        'any.only': 'STELLAR_NETWORK must be "public" when NODE_ENV is "mainnet"',
+      }),
+      SENTRY_DSN: Joi.string().uri().required().messages({
+        'any.required': 'SENTRY_DSN is required when NODE_ENV is "mainnet"',
+        'string.empty': 'SENTRY_DSN is required when NODE_ENV is "mainnet"',
+      }),
+    }),
+  })
+  .custom((value, helpers) => {
+    if (value.JWT_SECRET && value.JWT_SECRET === value.ENCRYPTION_KEY) {
+      return helpers.message({ custom: 'ENCRYPTION_KEY must differ from JWT_SECRET' });
+    }
+    return value;
+  })
+  // Per-provider outbound concurrency limits, including the OUTBOUND_DEFAULT_*
+  // fallbacks (see src/http/provider-concurrency.config.ts).
+  .pattern(
+    /^OUTBOUND_[A-Z0-9_]+_MAX_CONCURRENT$/,
+    Joi.number().integer().min(1).max(1000),
+  )
+  .pattern(
+    /^OUTBOUND_[A-Z0-9_]+_MAX_QUEUE$/,
+    Joi.number().integer().min(0).max(10000),
+  );
+
+export interface EnvironmentVariables {
+  NODE_ENV: 'development' | 'testnet' | 'mainnet';
+  PORT: number;
+  HOST: string;
+  API_PREFIX: string;
+  API_VERSION: string;
+  LOG_LEVEL: 'error' | 'warn' | 'info' | 'http' | 'verbose' | 'debug' | 'silly';
+  CORS_ORIGIN: string;
+  CORS_CREDENTIALS: boolean;
+  DATABASE_HOST: string;
+  DATABASE_PORT: number;
+  DATABASE_USER: string;
+  DATABASE_PASSWORD: string;
+  DATABASE_NAME: string;
+  REDIS_HOST: string;
+  REDIS_PORT: number;
+  REDIS_DB: number;
+  STELLAR_NETWORK: 'testnet' | 'public';
+  STELLAR_HORIZON_URL: string;
+  STELLAR_SOROBAN_RPC_URL: string;
+  STELLAR_NETWORK_PASSPHRASE: string;
+  JWT_SECRET: string;
+  XAI_API_KEY: string;
+  ENCRYPTION_KEY: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Formats every Joi validation failure as one line per field so a missing or
+ * invalid variable is obvious from the startup error alone.
+ */
+function formatConfigErrors(error: Joi.ValidationError): string {
+  return error.details
+    .map((d) => `  - ${d.path.join('.') || '(root)'}: ${d.message}`)
+    .join('\n');
+}
+
+/**
+ * ConfigModule `validate` hook: returns typed, defaulted values or throws a
+ * single error listing every invalid field so deployments fail before serving traffic.
+ */
+export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
+  const { error, value } = configSchema.validate(config, {
+    allowUnknown: true,
+    abortEarly: false,
+    convert: true,
+  });
+  if (error) {
+    throw new Error(`Invalid runtime configuration:\n${formatConfigErrors(error)}`);
+  }
+  return value as EnvironmentVariables;
+}
 
 export function validateEnvironment(
   config: Record<string, unknown>,
@@ -187,11 +286,8 @@ export function validateEnvironment(
     abortEarly: false,
     convert: true,
   });
-
   if (error) {
-    const messages = error.details.map((detail) => detail.message).join('; ');
-    throw new Error(`Invalid application configuration: ${messages}`);
+    throw new Error(`Invalid application configuration:\n${formatConfigErrors(error)}`);
   }
-
   return value as ValidatedEnvironment;
 }

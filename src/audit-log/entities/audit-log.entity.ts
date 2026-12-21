@@ -139,6 +139,14 @@ export class AuditLog {
   @Column({ name: 'request_id', nullable: true })
   requestId: string;
 
+  /**
+   * Stable fingerprint of the Stellar network passphrase that was active when
+   * this record was written. Nullable so pre-existing rows remain readable;
+   * see docs/audit-network-fingerprint.md for the backfill policy.
+   */
+  @Column({ name: 'network_fingerprint', nullable: true })
+  networkFingerprint: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

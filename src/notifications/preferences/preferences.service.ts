@@ -22,6 +22,12 @@ export interface PreferencesResponse {
     timezone: string;
   };
   thresholds: Partial<Record<NotificationType, number>>;
+  digest: {
+    enabled: boolean;
+    frequency: 'hourly' | 'daily';
+    hour: number;
+  };
+  locale: string;
   updatedAt: Date;
 }
 
@@ -98,6 +104,9 @@ export class PreferencesService {
         preference.quietHoursEnd = dto.quietHours.end;
       }
       if (dto.quietHours.timezone !== undefined) {
+        if (!this.isValidTimeZone(dto.quietHours.timezone)) {
+          throw new BadRequestException('quietHours.timezone must be a valid IANA timezone');
+        }
         preference.timezone = dto.quietHours.timezone;
       }
       if (
@@ -112,6 +121,22 @@ export class PreferencesService {
 
     if (dto.thresholds !== undefined) {
       preference.thresholds = { ...preference.thresholds, ...dto.thresholds };
+    }
+
+    if (dto.digest !== undefined) {
+      if (dto.digest.enabled !== undefined) {
+        preference.digestEnabled = dto.digest.enabled;
+      }
+      if (dto.digest.frequency !== undefined) {
+        preference.digestFrequency = dto.digest.frequency;
+      }
+      if (dto.digest.hour !== undefined) {
+        preference.digestHour = dto.digest.hour;
+      }
+    }
+
+    if (dto.locale !== undefined) {
+      preference.locale = dto.locale;
     }
 
     const saved = await this.preferenceRepository.save(preference);
@@ -208,6 +233,79 @@ export class PreferencesService {
     return minutesNow >= start || minutesNow < end;
   }
 
+  /**
+   * Milliseconds until the user's quiet hours end, or 0 when `at` is outside
+   * quiet hours. Computed in the user's timezone so the result lands on the
+   * next allowed local time, including across DST transitions.
+   */
+  async quietHoursRemainingMs(userId: string, at: Date = new Date()): Promise<number> {
+    const preference = await this.findOrCreate(userId);
+    if (!this.isWithinQuietHours(preference, at)) {
+      return 0;
+    }
+
+    const end = this.toMinutes(preference.quietHoursEnd!);
+    const minutesNow = this.minutesInTimezone(at, preference.timezone);
+    const minutesUntilEnd = (end - minutesNow + 1440) % 1440 || 1440;
+    const minuteStart = at.getTime() - (at.getUTCSeconds() * 1000 + at.getUTCMilliseconds());
+    let target = minuteStart + minutesUntilEnd * 60000;
+
+    // Elapsed time and wall-clock minutes diverge when a DST change falls in
+    // between, so re-measure the target in the zone and correct the drift.
+    for (let i = 0; i < 2; i++) {
+      const local = this.minutesInTimezone(new Date(target), preference.timezone);
+      let drift = (end - local + 1440) % 1440;
+      if (drift > 720) drift -= 1440;
+      if (drift === 0) break;
+      target += drift * 60000;
+    }
+
+    return Math.max(target - at.getTime(), 0);
+  }
+
+  private isValidTimeZone(timezone: string): boolean {
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: timezone });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Whether a scheduled digest should be sent for `preference` right now.
+   * Honours the user's enable/disable switch, their configured frequency
+   * and hour, and defers (rather than sends) while they're in quiet
+   * hours — the digest is picked up on a later run instead of being
+   * silenced entirely.
+   */
+  isDigestDue(preference: NotificationPreference, at: Date = new Date()): boolean {
+    if (!preference.digestEnabled) {
+      return false;
+    }
+
+    if (this.isWithinQuietHours(preference, at)) {
+      return false;
+    }
+
+    if (preference.digestFrequency === 'hourly') {
+      return true;
+    }
+
+    const minutesNow = this.minutesInTimezone(at, preference.timezone);
+    const currentHour = Math.floor(minutesNow / 60);
+    return currentHour === (preference.digestHour ?? 9);
+  }
+
+  /**
+   * All users with digests enabled whose digest is due to run right now,
+   * per `isDigestDue`. Used by the scheduled digest job.
+   */
+  async findPreferencesDueForDigest(at: Date = new Date()): Promise<NotificationPreference[]> {
+    const candidates = await this.preferenceRepository.find({ where: { digestEnabled: true } });
+    return candidates.filter((preference) => this.isDigestDue(preference, at));
+  }
+
   private toMinutes(hhmm: string): number {
     const [hours, minutes] = hhmm.split(':').map(Number);
     return hours * 60 + minutes;
@@ -280,6 +378,12 @@ export class PreferencesService {
         timezone: preference.timezone,
       },
       thresholds: preference.thresholds || {},
+      digest: {
+        enabled: preference.digestEnabled,
+        frequency: preference.digestFrequency,
+        hour: preference.digestHour,
+      },
+      locale: preference.locale,
       updatedAt: preference.updatedAt,
     };
   }

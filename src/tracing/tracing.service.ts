@@ -4,6 +4,13 @@ import { Request, Response, NextFunction } from 'express';
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import { CORRELATION_ID_HEADER } from '../common/correlation/correlation-id.store';
+import {
+  BAGGAGE_HEADER,
+  Baggage,
+  mergeBaggage,
+  parseBaggageHeader,
+  serializeBaggage,
+} from './baggage';
 
 export const TRACE_ID_HEADER = 'x-trace-id';
 
@@ -12,6 +19,7 @@ export interface TraceContext {
   spanId?: string;
   parentSpanId?: string;
   correlationId?: string;
+  baggage?: Baggage;
 }
 
 /**
@@ -80,6 +88,21 @@ export class TracingService {
 
   getCorrelationAttributes(correlationId?: string): Record<string, string> {
     return correlationId ? { 'baggage.x_correlation_id': correlationId } : {};
+  }
+
+  /** Sanitised baggage for the active context (allowlisted keys only). */
+  getBaggage(): Baggage {
+    return this.getTraceContext()?.baggage ?? {};
+  }
+
+  /** Parse and sanitise an inbound `baggage` header. */
+  parseBaggage(raw: unknown): Baggage {
+    return parseBaggageHeader(raw);
+  }
+
+  /** Serialise baggage for outbound propagation. */
+  serializeBaggage(baggage: Baggage): string {
+    return serializeBaggage(baggage);
   }
 
   /**

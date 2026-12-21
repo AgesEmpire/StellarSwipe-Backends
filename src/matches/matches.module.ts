@@ -7,6 +7,7 @@ import { MatchesService } from './matches.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Match]), WebsocketModule],
+  imports: [TypeOrmModule.forFeature([Match])],
   controllers: [MatchesController],
   providers: [MatchesService],
   exports: [MatchesService],

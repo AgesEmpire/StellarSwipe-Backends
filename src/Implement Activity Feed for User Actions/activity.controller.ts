@@ -1,6 +1,9 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -9,7 +12,12 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { ActivityService } from './activity.service';
-import { ActivityFeedQueryDto, ActivityFeedResponseDto } from './dto/activity-feed.dto';
+import {
+  ActivityFeedQueryDto,
+  ActivityFeedResponseDto,
+  ActivityPreferencesResponseDto,
+  UpdateActivityPreferencesDto,
+} from './dto/activity-feed.dto';
 // Replace with your actual auth guard
 // import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
@@ -33,5 +41,42 @@ export class ActivityController {
     // req.user.id comes from your JWT auth guard
     const userId: string = req.user?.id ?? 'demo-user';
     return this.activityService.getFeed(userId, query);
+  }
+
+  @Get('preferences')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get activity-feed category preferences for the authenticated user',
+  })
+  async getPreferences(
+    @Req() req: any,
+  ): Promise<ActivityPreferencesResponseDto> {
+    const userId: string = req.user?.id ?? 'demo-user';
+    return this.activityService.getPreferences(userId);
+  }
+
+  @Put('preferences')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Update activity-feed category preferences for the authenticated user',
+  })
+  async updatePreferences(
+    @Body() dto: UpdateActivityPreferencesDto,
+    @Req() req: any,
+  ): Promise<ActivityPreferencesResponseDto> {
+    const userId: string = req.user?.id ?? 'demo-user';
+    return this.activityService.updatePreferences(userId, dto);
+  }
+
+  @Delete('preferences')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reset activity-feed category preferences to defaults',
+  })
+  async resetPreferences(
+    @Req() req: any,
+  ): Promise<ActivityPreferencesResponseDto> {
+    const userId: string = req.user?.id ?? 'demo-user';
+    return this.activityService.resetPreferences(userId);
   }
 }

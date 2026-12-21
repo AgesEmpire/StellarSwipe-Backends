@@ -11,6 +11,7 @@ export interface AppConfig {
   corsOrigin: string[];
   corsCredentials: boolean;
   slippageToleranceBps: number;
+  docsEnabled?: string;
   shutdownDrainTimeoutMs: number;
 }
 
@@ -42,6 +43,15 @@ export interface HorizonBulkheadConfig {
 export interface StellarConfig {
   network: 'testnet' | 'public';
   horizonUrl: string;
+  /**
+   * Ordered list of Horizon endpoints to select among for health-aware
+   * failover (#1373). Always includes `horizonUrl` as the first candidate;
+   * additional endpoints come from `STELLAR_HORIZON_URLS`. Every endpoint
+   * here must serve the same `network`/`networkPassphrase` — failover only
+   * ever changes *which URL* is called, never which Stellar network the
+   * request targets.
+   */
+  horizonUrls: string[];
   sorobanRpcUrl: string;
   networkPassphrase: string;
   apiTimeout: number;
@@ -49,7 +59,18 @@ export interface StellarConfig {
   maxCallDepth: number;
   maxCallDepthViolationPolicy: 'reject' | 'warn';
   horizonBulkhead: HorizonBulkheadConfig;
+  /**
+   * Purpose-specific Soroban contract allowlists (#1509). Keyed by network
+   * (`testnet` | `public`), then by operation purpose, then by contract ID.
+   * A missing network/purpose entry means "no policy" and fails closed.
+   */
+  sorobanContractAllowlist: SorobanContractAllowlist;
 }
+
+export type SorobanContractAllowlist = Record<
+  string,
+  Record<string, string[]>
+>;
 
 export interface RedisConfig {
   host: string;
@@ -63,6 +84,8 @@ export interface RedisConfig {
 export interface JwtConfig {
   secret: string;
   expiresIn: string;
+  issuer: string;
+  audience: string;
 }
 
 export interface SentryConfig {

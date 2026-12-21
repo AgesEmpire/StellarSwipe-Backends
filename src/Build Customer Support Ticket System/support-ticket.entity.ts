@@ -22,6 +22,55 @@ export enum TicketCategory {
   FEATURE_REQUEST = 'feature_request',
 }
 
+/**
+ * Typed support ticket policy: the allowed category/priority combinations.
+ * Any combination not listed here is rejected at the API boundary before the
+ * ticket enters the queue.
+ */
+export const TICKET_CATEGORY_PRIORITY_POLICY: Record<
+  TicketCategory,
+  readonly TicketPriority[]
+> = {
+  [TicketCategory.BILLING]: [
+    TicketPriority.LOW,
+    TicketPriority.MEDIUM,
+    TicketPriority.HIGH,
+    TicketPriority.CRITICAL,
+  ],
+  [TicketCategory.TECHNICAL]: [
+    TicketPriority.LOW,
+    TicketPriority.MEDIUM,
+    TicketPriority.HIGH,
+    TicketPriority.CRITICAL,
+  ],
+  [TicketCategory.ACCOUNT]: [
+    TicketPriority.LOW,
+    TicketPriority.MEDIUM,
+    TicketPriority.HIGH,
+    TicketPriority.CRITICAL,
+  ],
+  [TicketCategory.GENERAL]: [
+    TicketPriority.LOW,
+    TicketPriority.MEDIUM,
+    TicketPriority.HIGH,
+  ],
+  [TicketCategory.BUG_REPORT]: [
+    TicketPriority.LOW,
+    TicketPriority.MEDIUM,
+    TicketPriority.HIGH,
+    TicketPriority.CRITICAL,
+  ],
+  [TicketCategory.FEATURE_REQUEST]: [TicketPriority.LOW, TicketPriority.MEDIUM],
+};
+
+export function isAllowedTicketCategoryPriority(
+  category: TicketCategory,
+  priority: TicketPriority,
+): boolean {
+  const allowed = TICKET_CATEGORY_PRIORITY_POLICY[category];
+  return Array.isArray(allowed) && allowed.includes(priority);
+}
+
 export const SLA_HOURS: Record<TicketPriority, number> = {
   [TicketPriority.CRITICAL]: 1,
   [TicketPriority.HIGH]: 4,
@@ -51,6 +100,8 @@ export interface TicketNote {
   authorName: string;
   isInternal: boolean;
   createdAt: Date;
+  /** Unique identifier of the source message when imported from an external mailbox. */
+  externalMessageId?: string;
 }
 
 export class SupportTicket {
@@ -71,6 +122,9 @@ export class SupportTicket {
 
   notes: TicketNote[];
   tags: string[];
+
+  /** Unique identifier of the source message when imported from an external mailbox. */
+  externalMessageId?: string;
 
   autoResponseSent: boolean;
   autoResponseMessage?: string;

@@ -1,10 +1,13 @@
 import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantQuotaService } from './tenant-quota.service';
 import { QuotaReportRequestDto } from './dto/quota-report-request.dto';
 import { getCurrentTenantId } from '../../tenancy/tenant-context';
 
+@ApiTags('multitenancy')
 @Controller('multitenancy/quota-report')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class ReportController {
   constructor(private readonly tenantQuotaService: TenantQuotaService) {}

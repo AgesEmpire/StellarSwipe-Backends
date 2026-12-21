@@ -25,6 +25,10 @@ export class CreateUserTables1737561600000 implements MigrationInterface {
         "updatedAt" TIMESTAMP NOT NULL DEFAULT now(),
         "deletedAt" TIMESTAMP,
         CONSTRAINT "UQ_users_username" UNIQUE ("username"),
+        CONSTRAINT "UQ_users_walletAddress" UNIQUE ("walletAddress"),
+        CONSTRAINT "UQ_users_email" UNIQUE ("email"),
+        CONSTRAINT "PK_users" PRIMARY KEY ("id")
+      )
     `);
 
     // Create index on wallet address

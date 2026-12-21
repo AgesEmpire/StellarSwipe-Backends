@@ -9,6 +9,8 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { TwoFactorService } from './two-factor.service';
 import { RecoveryCodeService } from './recovery-code.service';
@@ -16,15 +18,21 @@ import { Enable2faDto } from '../dto/enable-2fa.dto';
 import { Verify2faDto } from '../dto/verify-2fa.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import {
+  AUTH_THROTTLE,
   RateLimit,
   RateLimitTier,
 } from '../../common/decorators/rate-limit.decorator';
+import { RejectDuplicateJsonKeys } from '../../common/decorators/reject-duplicate-json-keys.decorator';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; email: string };
 }
 
+@ApiTags('auth')
 @Controller('auth/2fa')
+@Throttle(AUTH_THROTTLE)
+@RejectDuplicateJsonKeys()
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class TwoFactorController {
   constructor(

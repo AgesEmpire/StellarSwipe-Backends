@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SorobanRpc } from '@stellar/stellar-sdk';
 import { Trade, TradeStatus } from '../entities/trade.entity';
+import { applyTradeTransition } from '../entities/trade-state-machine';
 import { StellarConfigService } from '../../config/stellar.service';
 import { NotificationService } from '../../notifications/notification.service';
 import { NotificationChannel } from '../../notifications/entities/notification.entity';
@@ -14,6 +15,13 @@ export interface PollResult {
 
 const POLL_INTERVAL_MS = 3_000;
 const MAX_POLL_ATTEMPTS = 20; // 20 × 3 s = 60 s max
+
+/** Statuses that prove ledger inclusion; a timeout must never overwrite them. */
+const CONFIRMED_STATUSES = new Set<TradeStatus>([
+  TradeStatus.CONFIRMED,
+  TradeStatus.SETTLED,
+  TradeStatus.COMPLETED,
+]);
 
 @Injectable()
 export class ConfirmationPollingService {
@@ -73,9 +81,8 @@ export class ConfirmationPollingService {
   // ---------------------------------------------------------------------------
 
   private async handleConfirmed(trade: Trade, txHash: string): Promise<PollResult> {
-    trade.status = TradeStatus.CONFIRMED;
+    applyTradeTransition(trade, TradeStatus.CONFIRMED);
     trade.transactionHash = txHash;
-    trade.executedAt = trade.executedAt ?? new Date();
     await this.tradeRepo.save(trade);
 
     await this.notify(trade, 'Trade Confirmed', `Your trade has been confirmed on-chain.`);
@@ -84,7 +91,7 @@ export class ConfirmationPollingService {
   }
 
   private async handleFailed(trade: Trade, reason: string): Promise<PollResult> {
-    trade.status = TradeStatus.FAILED;
+    applyTradeTransition(trade, TradeStatus.FAILED);
     trade.errorMessage = reason;
     await this.tradeRepo.save(trade);
 
@@ -94,8 +101,19 @@ export class ConfirmationPollingService {
   }
 
   private async handleTimeout(trade: Trade, txHash: string): Promise<PollResult> {
+    // Polls that only hit lookup errors or "not found" carry no evidence of
+    // failure. If another path already confirmed the trade, keep that status
+    // instead of downgrading it (#1612).
+    const latest = await this.tradeRepo.findOne({ where: { id: trade.id } });
+    if (latest && CONFIRMED_STATUSES.has(latest.status)) {
+      this.logger.warn(
+        `Trade ${trade.id} poll timed out for ${txHash} but is already ${latest.status}; not downgrading`,
+      );
+      return { status: 'confirmed' };
+    }
+
     const reason = `Confirmation timed out after ${MAX_POLL_ATTEMPTS} attempts`;
-    trade.status = TradeStatus.FAILED;
+    applyTradeTransition(trade, TradeStatus.FAILED);
     trade.errorMessage = reason;
     await this.tradeRepo.save(trade);
 

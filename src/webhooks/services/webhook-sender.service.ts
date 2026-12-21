@@ -1,16 +1,25 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Repository } from 'typeorm';
 import { Queue } from 'bullmq';
-import axios, { AxiosError } from 'axios';
+import { AxiosError, AxiosResponse } from 'axios';
 import { NotificationChannel } from '../../notifications/entities/notification.entity';
 import { NotificationService } from '../../notifications/notification.service';
 import { Webhook } from '../entities/webhook.entity';
 import { WebhookDelivery } from '../entities/webhook-delivery.entity';
 import { WebhookPayload } from '../dto/webhook-event.dto';
-import { SignatureGeneratorService } from './signature-generator.service';
+import {
+  CURRENT_SIGNATURE_VERSION,
+  SignatureGeneratorService,
+} from './signature-generator.service';
+import { WebhookDeliveryMetricsService } from './webhook-delivery-metrics.service';
+import { sendWithValidatedRedirects } from './safe-webhook-http';
+import {
+  buildSignedWebhookHeaders,
+  serializeWebhookBody,
+} from '../signing/webhook-body-signature';
 import {
   WEBHOOK_CONNECT_TIMEOUT_MS,
   WEBHOOK_DELIVERY_JOB,
@@ -19,14 +28,24 @@ import {
   WEBHOOK_FAILURE_DISABLE_THRESHOLD,
   WEBHOOK_MAX_ATTEMPTS,
   WEBHOOK_MAX_RESPONSE_BYTES,
+  WEBHOOK_PAUSE_RETENTION_MS,
+  WEBHOOK_PAYLOAD_SCHEMA_VERSION,
   WEBHOOK_PERMANENTLY_FAILED_EVENT,
   WEBHOOK_REQUEST_TIMEOUT_MS,
   WEBHOOK_RESPONSE_BODY_MAX_CHARS,
+  WEBHOOK_VERIFICATION_EVENT,
   WebhookDeliveryJobData,
   WebhookFailureKind,
   calculateWebhookBackoffDelay,
   classifyWebhookFailure,
 } from '../jobs/webhook-delivery.constants';
+
+export interface WebhookVerificationChallenge {
+  event: typeof WEBHOOK_VERIFICATION_EVENT;
+  webhookId: string;
+  token: string;
+  expiresAt: string;
+}
 
 @Injectable()
 export class WebhookSenderService {
@@ -42,23 +61,114 @@ export class WebhookSenderService {
     private readonly signatureGenerator: SignatureGeneratorService,
     private readonly eventEmitter: EventEmitter2,
     private readonly notificationService: NotificationService,
+    @Optional()
+    private readonly metrics?: WebhookDeliveryMetricsService,
   ) {}
 
   async deliverWebhook(
     webhook: Webhook,
     payload: WebhookPayload,
-  ): Promise<void> {
+    schemaVersion = WEBHOOK_PAYLOAD_SCHEMA_VERSION,
+  ): Promise<WebhookDelivery> {
+    // Paused endpoints keep the event on record but never enqueue it; resume
+    // releases it (see releasePausedDeliveries).
+    const paused = webhook.paused;
     const delivery = this.deliveryRepo.create({
       webhookId: webhook.id,
       eventType: payload.event,
       eventId: payload.deliveryId,
       payload: payload as unknown as Record<string, unknown>,
+      schemaVersion,
       status: 'pending',
       attempts: 0,
     });
     const saved = await this.deliveryRepo.save(delivery);
 
-    await this.enqueueDelivery(saved.id, false);
+    if (!paused) await this.enqueueDelivery(saved.id, false);
+    return saved;
+  }
+
+  /**
+   * Moves held deliveries for a resumed endpoint back into the queue. Events
+   * older than WEBHOOK_PAUSE_RETENTION_MS are expired rather than sent late.
+   */
+  async releasePausedDeliveries(
+    webhookId: string,
+    now = new Date(),
+  ): Promise<{ released: number; expired: number }> {
+    const held = await this.deliveryRepo.find({
+      where: { webhookId, status: 'paused' },
+      order: { createdAt: 'ASC' },
+    });
+    const cutoff = now.getTime() - WEBHOOK_PAUSE_RETENTION_MS;
+
+    let released = 0;
+    let expired = 0;
+    for (const delivery of held) {
+      if (delivery.createdAt.getTime() < cutoff) {
+        delivery.status = 'expired';
+        delivery.errorMessage = 'Expired while endpoint was paused';
+        await this.deliveryRepo.save(delivery);
+        expired++;
+        continue;
+      }
+      delivery.status = 'pending';
+      await this.deliveryRepo.save(delivery);
+      await this.enqueueDelivery(delivery.id, false);
+      released++;
+    }
+
+    this.logger.log(
+      `Released paused deliveries: webhook=${webhookId} released=${released} expired=${expired}`,
+    );
+    return { released, expired };
+  }
+
+  /**
+   * Sends an ownership-verification challenge to a destination that has not
+   * been verified yet. Returns false instead of throwing on delivery failure so
+   * the caller can let the owner request a new challenge.
+   */
+  async sendVerificationChallenge(
+    webhook: Webhook,
+    url: string,
+    challenge: WebhookVerificationChallenge,
+  ): Promise<boolean> {
+    // signWithWebhookSecret already returns a versioned `v1=<hex>` value so
+    // the destination can identify the signing algorithm up front.
+    const signature = this.signatureGenerator.signWithWebhookSecret(
+      challenge,
+      webhook,
+    );
+
+    try {
+      // #1615 — send the exact bytes that were signed.
+      const body = serializeWebhookBody(challenge);
+      // #1377 — validated/bounded redirect following instead of a raw
+      // axios.post, so a verification destination can't redirect this
+      // request into a private/internal address.
+      await sendWithValidatedRedirects({
+        url,
+        method: 'post',
+        data: body,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-StellarSwipe-Signature': signature,
+          'X-StellarSwipe-Signature-Version': CURRENT_SIGNATURE_VERSION,
+          'X-StellarSwipe-Event': WEBHOOK_VERIFICATION_EVENT,
+          ...buildSignedWebhookHeaders(body, webhook),
+        },
+        timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
+        transitional: { clarifyTimeoutError: true },
+        maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,
+      });
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `Webhook verification challenge failed: webhook=${webhook.id} url=${url} error=${(err as Error).message}`,
+      );
+      return false;
+    }
   }
 
   async retryDelivery(deliveryId: string): Promise<void> {
@@ -73,6 +183,9 @@ export class WebhookSenderService {
 
     if (!delivery.webhook.active) {
       throw new Error('Cannot retry delivery for an inactive webhook');
+    }
+    if (delivery.webhook.paused) {
+      throw new Error('Cannot retry delivery for a paused webhook');
     }
 
     delivery.status = 'pending';
@@ -90,13 +203,22 @@ export class WebhookSenderService {
   ): Promise<void> {
     const delivery = await this.getDeliveryForAttempt(deliveryId);
     const webhook = delivery.webhook;
+
+    // Paused after this job was queued: hold it without an HTTP attempt so it
+    // is neither retried nor counted as a failure.
+    if (webhook.paused) {
+      delivery.status = 'paused';
+      await this.deliveryRepo.save(delivery);
+      return;
+    }
+
     const payload = delivery.payload as unknown as WebhookPayload;
 
     // Issue #1030: during a rotation window, sign with nextSecret so the
     // consumer adopts the new key. Falls back to the current secret when no
     // rotation is in progress.
     const signingSecret = this.resolveSigningSecret(webhook);
-    const signature = this.signatureGenerator.generateSignature(
+    const signature = this.signatureGenerator.generateVersionedSignatureHeader(
       payload,
       signingSecret,
     );
@@ -104,13 +226,13 @@ export class WebhookSenderService {
     delivery.attempts = attempt;
 
     try {
-      const response = await axios.post(webhook.url, payload, {
-        headers: this.buildHeaders(payload, signature),
-        timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
-        transitional: { clarifyTimeoutError: true },
-        maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,
-        maxBodyLength: Infinity,
-      });
+      const response = await this.postAttempt(
+        webhook,
+        payload,
+        signature,
+        attempt,
+        delivery.schemaVersion,
+      );
 
       await this.recordDeliverySuccess(
         delivery,
@@ -137,16 +259,16 @@ export class WebhookSenderService {
    */
   async retryInPlace(delivery: WebhookDelivery): Promise<boolean> {
     const webhook = delivery.webhook;
-    if (!webhook?.active) {
+    if (!webhook?.active || webhook.paused) {
       this.logger.warn(
-        `Skipping reconciliation retry: webhook inactive: delivery=${delivery.id} webhookId=${delivery.webhookId}`,
+        `Skipping reconciliation retry: webhook inactive or paused: delivery=${delivery.id} webhookId=${delivery.webhookId}`,
       );
       return false;
     }
 
     const payload = delivery.payload as unknown as WebhookPayload;
     const signingSecret = this.resolveSigningSecret(webhook);
-    const signature = this.signatureGenerator.generateSignature(
+    const signature = this.signatureGenerator.generateVersionedSignatureHeader(
       payload,
       signingSecret,
     );
@@ -154,13 +276,13 @@ export class WebhookSenderService {
     delivery.attempts += 1;
 
     try {
-      const response = await axios.post(webhook.url, payload, {
-        headers: this.buildHeaders(payload, signature),
-        timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
-        transitional: { clarifyTimeoutError: true },
-        maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,
-        maxBodyLength: Infinity,
-      });
+      const response = await this.postAttempt(
+        webhook,
+        payload,
+        signature,
+        delivery.attempts,
+        delivery.schemaVersion,
+      );
 
       await this.recordDeliverySuccess(
         delivery,
@@ -185,6 +307,69 @@ export class WebhookSenderService {
         `Reconciliation delivery attempt ${delivery.attempts} failed: delivery=${delivery.id} event=${payload.event} error=${(err as Error).message}`,
       );
       return false;
+    }
+  }
+
+  private resolveSigningSecret(webhook: Webhook, now = new Date()): string {
+    const inRotationWindow =
+      !!webhook.nextSecret &&
+      !!webhook.rotationStartedAt &&
+      !!webhook.rotationFinalizesAt &&
+      now >= webhook.rotationStartedAt &&
+      now <= webhook.rotationFinalizesAt;
+
+    return inRotationWindow ? webhook.nextSecret! : webhook.secret;
+  }
+
+  /** Sends one HTTP attempt and records its latency and outcome. */
+  private async postAttempt(
+    webhook: Webhook,
+    payload: WebhookPayload,
+    signature: string,
+    attempt: number,
+    schemaVersion: number,
+  ): Promise<AxiosResponse> {
+    const startedAt = process.hrtime.bigint();
+    const elapsedSeconds = () =>
+      Number(process.hrtime.bigint() - startedAt) / 1e9;
+
+    try {
+      // #1615 — serialize once and send exactly the signed string, so the
+      // receiver's HMAC over the raw body matches byte for byte.
+      const body = serializeWebhookBody(payload);
+      const headers = {
+        ...this.buildHeaders(payload, signature, schemaVersion),
+        ...buildSignedWebhookHeaders(body, webhook),
+      };
+
+      // #1377 — see sendWithValidatedRedirects: revalidates every redirect
+      // hop against the SSRF rules instead of letting axios auto-follow a
+      // 3xx straight into a private/internal address.
+      const response = await sendWithValidatedRedirects({
+        url: webhook.url,
+        method: 'post',
+        data: body,
+        headers,
+        timeout: WEBHOOK_REQUEST_TIMEOUT_MS,
+        transitional: { clarifyTimeoutError: true },
+        maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,
+        maxBodyLength: Infinity,
+      });
+      this.metrics?.recordAttempt({
+        outcome: 'success',
+        status: response.status,
+        attempt,
+        durationSeconds: elapsedSeconds(),
+      });
+      return response;
+    } catch (err) {
+      this.metrics?.recordAttempt({
+        outcome: classifyWebhookFailure(err),
+        status: (err as AxiosError).response?.status,
+        attempt,
+        durationSeconds: elapsedSeconds(),
+      });
+      throw err;
     }
   }
 
@@ -230,6 +415,7 @@ export class WebhookSenderService {
     delivery.nextRetryAt = undefined;
     delivery.errorMessage = undefined;
     await this.deliveryRepo.save(delivery);
+    this.metrics?.recordFinalOutcome('delivered', delivery.attempts);
 
     await this.webhookRepo.update(delivery.webhook.id, {
       consecutiveFailures: 0,
@@ -258,6 +444,7 @@ export class WebhookSenderService {
       delivery.status = 'permanently_failed';
       delivery.nextRetryAt = undefined;
       await this.deliveryRepo.save(delivery);
+      this.metrics?.recordFinalOutcome('permanently_failed', attempt);
       await this.handlePermanentFailure(delivery, error);
       return;
     }
@@ -266,6 +453,7 @@ export class WebhookSenderService {
     delivery.status = 'failed';
     delivery.nextRetryAt = new Date(Date.now() + delayMs);
     await this.deliveryRepo.save(delivery);
+    this.metrics?.recordRetryScheduled(kind);
 
     this.logger.warn(
       `Webhook delivery attempt ${attempt}/${WEBHOOK_MAX_ATTEMPTS} failed [${kind}]: webhook=${delivery.webhook.id} event=${delivery.eventType} error=${error.message} nextRetry=${delivery.nextRetryAt.toISOString()}`,
@@ -361,15 +549,30 @@ export class WebhookSenderService {
     }
   }
 
+  /**
+   * `signature` is already a versioned `<version>=<hex>` value (see
+   * `SignatureGeneratorService.generateVersionedSignatureHeader`), so it's
+   * sent as-is. `X-StellarSwipe-Signature-Version` repeats the version in
+   * its own header for subscribers that prefer not to parse it out of the
+   * signature value.
+   *
+   * #1615 adds X-StellarSwipe-Timestamp and X-StellarSwipe-Webhook-Signature
+   * (timestamped, exact-body, endpoint-secret signature) in postAttempt; see
+   * signing/webhook-body-signature.ts. The legacy header is kept unchanged
+   * for existing subscribers.
+   */
   private buildHeaders(
     payload: WebhookPayload,
     signature: string,
+    schemaVersion: number,
   ): Record<string, string> {
     return {
       'Content-Type': 'application/json',
-      'X-StellarSwipe-Signature': `sha256=${signature}`,
+      'X-StellarSwipe-Signature': signature,
+      'X-StellarSwipe-Signature-Version': CURRENT_SIGNATURE_VERSION,
       'X-StellarSwipe-Event': payload.event,
       'X-StellarSwipe-Delivery-Id': payload.deliveryId,
+      'X-StellarSwipe-Payload-Version': String(schemaVersion),
     };
   }
 

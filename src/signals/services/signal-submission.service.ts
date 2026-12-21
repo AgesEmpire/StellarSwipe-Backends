@@ -62,6 +62,27 @@ export class SignalSubmissionService {
   }
 
   /**
+   * Preview a signal publication: runs the exact same DTO normalization and
+   * business validations as {@link submitSignal} but performs no persistence,
+   * emits no events and triggers no notifications.
+   */
+  async previewSignal(dto: CreateSignalDto): Promise<Signal> {
+    this.validatePayload(dto);
+
+    return this.signalRepository.create({
+      providerId: dto.providerId,
+      baseAsset: dto.baseAsset,
+      counterAsset: dto.counterAsset,
+      type: dto.type,
+      entryPrice: dto.entryPrice,
+      targetPrice: dto.targetPrice,
+      stopLossPrice: dto.stopLossPrice ?? null,
+      expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : this.defaultExpiry(),
+      status: SignalStatus.ACTIVE,
+    });
+  }
+
+  /**
    * Returns a safe result object instead of throwing, for use in queue/batch
    * contexts where exceptions should not propagate.
    */

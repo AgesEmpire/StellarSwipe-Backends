@@ -17,7 +17,8 @@ import {
   Res,
   Header,
 } from '@nestjs/common';
-import { ApiResponse } from '@nestjs/swagger';
+import { ApiResponse, ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { TradeFailureResponseDto } from './dto/trade-failure.dto';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { buildPaginationLinks } from '../common/pagination/pagination-links.util';
 import { CursorPaginationQueryDto } from '../common/pagination/cursor-pagination-query.dto';
@@ -57,9 +58,12 @@ import {
   CloseTradeResultDto,
 } from './dto/trade-result.dto';
 import { PaginatedTradeHistoryDto } from './trade-history.service';
-import { Deprecated } from '../versioning/decorators/deprecated.decorator';
+import { ApiDeprecated } from '../versioning/decorators/api-deprecated.decorator';
+import { RejectDuplicateJsonKeys } from '../common/decorators/reject-duplicate-json-keys.decorator';
 
+@ApiTags('trades')
 @Controller('trades')
+@RejectDuplicateJsonKeys()
 @UseInterceptors(IdempotencyInterceptor)
 export class TradesController {
   constructor(
@@ -94,13 +98,22 @@ export class TradesController {
   })
   @RequireScopes(ApiKeyScope.TRADES_WRITE)
   @ApiResponse({ status: 201, description: 'Trade execution started' })
-  @ApiResponse({ status: 400, description: 'Missing Idempotency-Key header' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Missing Idempotency-Key header, or trade execution failed with a stable reason `code` (see TradeFailureCode)',
+    type: TradeFailureResponseDto,
+  })
   @ApiResponse({
     status: 403,
     description: 'API key missing trades:write scope',
   })
   @ApiResponse({ status: 409, description: 'Concurrent duplicate request' })
-  @ApiResponse({ status: 422, description: 'Slippage tolerance exceeded' })
+  @ApiResponse({
+    status: 422,
+    description: 'Slippage tolerance exceeded (code TRADE_SLIPPAGE_EXCEEDED)',
+    type: TradeFailureResponseDto,
+  })
   async executeTrade(@Body() dto: ExecuteTradeDto): Promise<TradeResultDto> {
     return this.commandBus.execute(new ExecuteTradeCommand(dto));
   }
@@ -150,6 +163,7 @@ export class TradesController {
    * GET /trades/:tradeId
    */
   @Get(':tradeId')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, OwnershipGuard)
   @CheckOwnership('tradeId', Trade)
   @RequireScopes(ApiKeyScope.TRADES_READ)
@@ -241,7 +255,7 @@ export class TradesController {
    */
   @Get('user/:userId')
   @RequireScopes(ApiKeyScope.TRADES_READ)
-  @Deprecated({
+  @ApiDeprecated({
     sunsetDate: '2025-12-31',
     successorVersion: '2',
     reason: 'Use GET /trades/user/:userId/history instead, which supports richer filtering and pagination.',
@@ -339,6 +353,7 @@ export class TradesController {
    * GET /trades/:tradeId/outcome
    */
   @Get(':tradeId/outcome')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, OwnershipGuard)
   @CheckOwnership('tradeId', Trade)
   @RequireScopes(ApiKeyScope.TRADES_READ)
@@ -354,6 +369,7 @@ export class TradesController {
    * GET /trades/outcomes
    */
   @Get('outcomes')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RequireScopes(ApiKeyScope.TRADES_READ)
   queryOutcomes(@Query() query: TradeOutcomeQueryDto, @Request() req: any) {
@@ -365,6 +381,7 @@ export class TradesController {
    * GET /trades/export?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
    */
   @Get('export')
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 3600 })
   @Header('Content-Type', 'text/csv')

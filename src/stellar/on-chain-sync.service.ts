@@ -15,8 +15,8 @@ interface RawTx {
   operations?: () => Promise<{ records: StellarSdk.Horizon.ServerApi.OperationRecord[] }>;
 }
 
-/** Identifier for the primary ingestion cursor stored in the checkpoints table. */
-const CHECKPOINT_KEY = 'on-chain-sync:cursor';
+/** Prefix for the per-network ingestion cursor stored in the checkpoints table. */
+export const ON_CHAIN_SYNC_CHECKPOINT_PREFIX = 'on-chain-sync:';
 
 /**
  * OnChainSyncService
@@ -42,6 +42,7 @@ export class OnChainSyncService {
   /** In-process cursor — reflects the committed DB checkpoint after startup. */
   private cursor: string | null = null;
   private checkpointLoaded = false;
+  private checkpointKey = `${ON_CHAIN_SYNC_CHECKPOINT_PREFIX}cursor`;
 
   constructor(
     @InjectRepository(OnChainEvent)
@@ -53,8 +54,19 @@ export class OnChainSyncService {
     this.server = new StellarSdk.Horizon.Server(this.stellarConfig.horizonUrl);
   }
 
+  /**
+   * Checkpoint key for a network/stream pair. Cursors are scoped per network
+   * so a testnet cursor can never be replayed against mainnet (or vice versa).
+   */
+  checkpointKeyFor(network: string, stream = 'cursor'): string {
+    return `${ON_CHAIN_SYNC_CHECKPOINT_PREFIX}${network}:${stream}`;
+  }
+
   /** Called by the scheduler job. Polls the next batch of ledgers. */
   async syncLatestEvents(): Promise<number> {
+    this.checkpointKey = this.checkpointKeyFor(
+      this.stellarConfig.network ?? 'default',
+    );
     await this.loadCheckpoint();
 
     let synced = 0;
@@ -114,7 +126,7 @@ export class OnChainSyncService {
     if (this.checkpointLoaded) return;
 
     const saved = await this.checkpointRepo.findOne({
-      where: { key: CHECKPOINT_KEY },
+      where: { key: this.checkpointKey },
     });
 
     if (saved?.cursor) {
@@ -165,7 +177,7 @@ export class OnChainSyncService {
         .createQueryBuilder()
         .insert()
         .into(IngestionCheckpoint)
-        .values({ key: CHECKPOINT_KEY, cursor: newCursor, updatedAt: new Date() })
+        .values({ key: this.checkpointKey, cursor: newCursor, updatedAt: new Date() })
         .orUpdate(['cursor', 'updated_at'], ['key'])
         .execute();
     });

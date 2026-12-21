@@ -4,10 +4,58 @@ import {
   IsEnum,
   IsOptional,
   IsArray,
+  IsDateString,
+  IsInt,
+  IsNotEmpty,
   MinLength,
   MaxLength,
+  Max,
+  Min,
+  registerDecorator,
+  ValidationArguments,
+  ValidationOptions,
 } from 'class-validator';
-import { TicketPriority, TicketCategory } from '../entities/support-ticket.entity';
+import { Type } from 'class-transformer';
+import {
+  TicketPriority,
+  TicketCategory,
+  TicketStatus,
+  isAllowedTicketCategoryPriority,
+} from './support-ticket.entity';
+
+/**
+ * Validates that the decorated priority is permitted for the category on the
+ * same payload, per the typed support ticket policy.
+ */
+export function IsAllowedTicketPriority(
+  validationOptions?: ValidationOptions,
+) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isAllowedTicketPriority',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown, args: ValidationArguments) {
+          if (value === undefined || value === null) return true;
+          const category = (args.object as { category?: TicketCategory })
+            .category;
+          if (!category) return true;
+          return isAllowedTicketCategoryPriority(
+            category,
+            value as TicketPriority,
+          );
+        },
+        defaultMessage(args: ValidationArguments) {
+          const category = (args.object as { category?: TicketCategory })
+            .category;
+          return `priority ${String(args.value)} is not allowed for category ${String(category)}`;
+        },
+      },
+    });
+  };
+}
 
 export class CreateTicketDto {
   @IsString()
@@ -24,6 +72,7 @@ export class CreateTicketDto {
   category: TicketCategory;
 
   @IsEnum(TicketPriority)
+  @IsAllowedTicketPriority()
   @IsOptional()
   priority?: TicketPriority;
 
@@ -40,6 +89,10 @@ export class CreateTicketDto {
   @IsString({ each: true })
   @IsOptional()
   tags?: string[];
+
+  @IsString()
+  @IsOptional()
+  externalMessageId?: string;
 }
 
 export class UpdateTicketDto {
@@ -79,6 +132,10 @@ export class AddNoteDto {
 
   @IsOptional()
   isInternal?: boolean;
+
+  @IsString()
+  @IsOptional()
+  externalMessageId?: string;
 }
 
 export class FilterTicketsDto {
@@ -104,6 +161,31 @@ export class FilterTicketsDto {
   @IsOptional()
   page?: number;
 
+  @IsOptional()
+  limit?: number;
+}
+
+export class SearchTicketsDto {
+  @IsString()
+  @IsNotEmpty()
+  requesterId: string;
+
+  @IsEnum(TicketStatus)
+  @IsOptional()
+  status?: TicketStatus;
+
+  @IsDateString()
+  @IsOptional()
+  createdAfter?: string;
+
+  @IsDateString()
+  @IsOptional()
+  createdBefore?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
   @IsOptional()
   limit?: number;
 }

@@ -9,6 +9,9 @@ import { JobsController } from './jobs.controller';
 import { DeadLetterController } from './dead-letter.controller';
 import { AuthModule } from '../auth/auth.module';
 import { ApiKeysModule } from '../api-keys/api-keys.module';
+import { DistributedLockService } from '../common/services/distributed-lock.service';
+import { QueueModule } from '../queue/queue.module';
+import { AuthorizationModule } from '../authorization/authorization.module';
 
 @Module({
   imports: [
@@ -17,9 +20,16 @@ import { ApiKeysModule } from '../api-keys/api-keys.module';
     ConfigModule,
     AuthModule,
     ApiKeysModule,
+    AuthorizationModule,
+    QueueModule,
   ],
   controllers: [JobsController, DeadLetterController],
-  providers: [DeadLetterService, JobSchedulerService, JobErrorHandler],
+  providers: [
+    DeadLetterService,
+    JobSchedulerService,
+    JobErrorHandler,
+    DistributedLockService,
+  ],
   exports: [DeadLetterService, JobSchedulerService, JobErrorHandler],
 })
 export class JobsModule {}

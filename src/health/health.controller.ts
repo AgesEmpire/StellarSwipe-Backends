@@ -1,15 +1,20 @@
 import {
   Controller,
   Get,
-  HttpCode,
   OnApplicationBootstrap,
   Logger,
   UseGuards,
+  BeforeApplicationShutdown,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   HealthCheck,
+  HealthCheckError,
   HealthCheckService,
   HealthCheckResult,
+  HealthIndicatorResult,
 } from '@nestjs/terminus';
 import { ReadinessService } from './readiness.service';
 import {
@@ -20,19 +25,29 @@ import {
   QueueHealthIndicator,
   KafkaHealthIndicator,
   DatabasePoolHealthIndicator,
+  TransactionReadinessIndicator,
 } from './indicators';
 import {
   HealthSummaryService,
   ServiceHealthSummary,
 } from './health-summary.service';
 import { HealthMetricsAuthGuard } from '../common/guards/health-metrics-auth.guard';
+import { IsPublic } from '../common/decorators/public.decorator';
+import { RateLimit, RateLimitTier } from '../common/decorators/rate-limit.decorator';
 import { AuditExempt } from '../audit-log/decorators/audit-exempt.decorator';
 
+@ApiTags('health')
 @Controller('health')
+@ApiBearerAuth()
+@ApiSecurity('apiKey')
 @UseGuards(HealthMetricsAuthGuard)
 @AuditExempt()
-export class HealthController implements OnApplicationBootstrap {
+export class HealthController
+  implements OnApplicationBootstrap, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(HealthController.name);
+  /** Set once shutdown begins so readiness fails and traffic drains first. */
+  private shuttingDown = false;
 
   constructor(
     private health: HealthCheckService,
@@ -43,8 +58,9 @@ export class HealthController implements OnApplicationBootstrap {
     private queueHealth: QueueHealthIndicator,
     private kafkaHealth: KafkaHealthIndicator,
     private databasePoolHealth: DatabasePoolHealthIndicator,
+    private transactionReadinessHealth: TransactionReadinessIndicator,
     private healthSummary: HealthSummaryService,
-    private readiness: ReadinessService,
+    private readinessService: ReadinessService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -61,10 +77,10 @@ export class HealthController implements OnApplicationBootstrap {
           'Startup health check passed: database and cache are ready',
         );
         // Issue #1038: mark ready only after startup work completes
-        this.readiness.markReady();
+        this.readinessService.markReady();
         return;
       } catch (err) {
-        this.readiness.markNotReady(`startup_check_failed:attempt_${attempt}`);
+        this.readinessService.markNotReady(`startup_check_failed:attempt_${attempt}`);
         this.logger.warn(
           `Startup health check attempt ${attempt}/${maxRetries} failed: ${(err as Error).message}`,
         );
@@ -80,17 +96,78 @@ export class HealthController implements OnApplicationBootstrap {
     }
   }
 
+  beforeApplicationShutdown(): void {
+    this.shuttingDown = true;
+  }
+
+  get isShuttingDown(): boolean {
+    return this.shuttingDown;
+  }
+
+  /** Required dependencies — readiness fails if any of these is unavailable. */
+  private readinessChecks() {
+    return [
+      () => this.databaseHealth.isHealthy('database'),
+      // Issue #1372: a reachable connection isn't enough for workflows that
+      // depend on real transactions (trades, settlement, migrations) — this
+      // verifies the database can actually BEGIN/write/ROLLBACK.
+      () => this.transactionReadinessHealth.isHealthy('database_transaction'),
+      () => this.redisHealth.isHealthy('cache'),
+      () => this.queueHealth.isHealthy('queue'),
+    ];
+  }
+
+  private async runReadiness(): Promise<HealthCheckResult> {
+    if (this.shuttingDown) {
+      throw new ServiceUnavailableException({
+        status: 'error',
+        error: { shutdown: { status: 'down', message: 'Instance is draining' } },
+      });
+    }
+    return this.health.check(this.readinessChecks());
+  }
+
+  /** Liveness never touches dependencies — only reports that the process is responsive. */
+  private liveResult(): HealthCheckResult {
+    return {
+      status: 'ok',
+      info: { process: { status: 'up', uptimeSeconds: Math.round(process.uptime()) } },
+      error: {},
+      details: { process: { status: 'up', uptimeSeconds: Math.round(process.uptime()) } },
+    };
+  }
+
+  /** Reports the application itself; down once shutdown starts so traffic drains. */
+  private appHealth(): HealthIndicatorResult {
+    if (this.shuttingDown) {
+      throw new HealthCheckError('Application is shutting down', {
+        app: { status: 'down', message: 'Instance is draining' },
+      });
+    }
+    return {
+      app: { status: 'up', uptimeSeconds: Math.round(process.uptime()) },
+    };
+  }
+
+  /**
+   * GET /health — application, database and Redis status for load balancers
+   * and monitoring tools. Returns 200 when everything is healthy and 503 with
+   * per-dependency details otherwise. Public and exempt from rate limiting.
+   * Blockchain, queue and broker checks have their own routes and /summary.
+   */
   @Get()
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
   @HealthCheck()
+  @ApiOperation({ summary: 'Application, database and Redis health' })
+  // An empty requirement marks the class-level authentication as optional here.
+  @ApiSecurity({})
   async check(): Promise<HealthCheckResult> {
     return this.health.check([
+      () => this.appHealth(),
       () => this.databaseHealth.isHealthy('database'),
-      () => this.databasePoolHealth.isHealthy('database_pool'),
-      () => this.redisHealth.isHealthy('cache'),
-      () => this.stellarHealth.isHealthy('stellar'),
-      () => this.sorobanHealth.isHealthy('soroban'),
-      () => this.queueHealth.isHealthy('queue'),
-      () => this.kafkaHealth.isHealthy('broker'),
+      () => this.redisHealth.isHealthy('redis'),
     ]);
   }
 
@@ -140,9 +217,8 @@ export class HealthController implements OnApplicationBootstrap {
    * Kubernetes uses this to decide whether to RESTART the pod.
    */
   @Get('liveness')
-  @HealthCheck()
-  async liveness(): Promise<HealthCheckResult> {
-    return this.health.check([]);
+  liveness(): HealthCheckResult {
+    return this.liveResult();
   }
 
   /**
@@ -152,9 +228,8 @@ export class HealthController implements OnApplicationBootstrap {
    * triggers a pod restart.
    */
   @Get('live')
-  @HealthCheck()
-  async live(): Promise<HealthCheckResult> {
-    return this.health.check([]);
+  live(): HealthCheckResult {
+    return this.liveResult();
   }
 
   /**
@@ -165,43 +240,33 @@ export class HealthController implements OnApplicationBootstrap {
    */
   @Get('readiness')
   @HealthCheck()
-  @HttpCode(200)
-  async readiness(): Promise<HealthCheckResult & { ready: boolean; reason?: string }> {
-    if (!this.readiness.isReady()) {
-      const reason = this.readiness.getNotReadyReason() ?? 'not_ready';
-      return { status: 'error', details: {}, error: {}, info: {}, ready: false, reason } as any;
+  async readiness(): Promise<HealthCheckResult> {
+    if (!this.readinessService.isReady()) {
+      const reason = this.readinessService.getNotReadyReason() ?? 'not_ready';
+      throw new ServiceUnavailableException({
+        status: 'error',
+        error: { readiness: { status: 'down', reason } },
+      });
     }
-    const result = await this.health.check([
-      () => this.databaseHealth.isHealthy('database'),
-      () => this.databasePoolHealth.isHealthy('database_pool'),
-      () => this.redisHealth.isHealthy('cache'),
-      () => this.queueHealth.isHealthy('queue'),
-    ]);
-    return { ...result, ready: result.status === 'ok' };
+    return this.runReadiness();
   }
 
   /**
    * /healthz — alias for liveness (Kubernetes convention).
    */
   @Get('healthz')
-  @HealthCheck()
-  async healthz(): Promise<HealthCheckResult> {
-    return this.health.check([]);
+  healthz(): HealthCheckResult {
+    return this.liveResult();
   }
 
   /**
-   * /ready — alias for readiness (Kubernetes convention).
+   * /ready — alias for readiness (Kubernetes convention). Uses the same required
+   * dependency set; blockchain services are optional and reported via /health.
    */
   @Get('ready')
   @HealthCheck()
   async ready(): Promise<HealthCheckResult> {
-    return this.health.check([
-      () => this.databaseHealth.isHealthy('database'),
-      () => this.redisHealth.isHealthy('cache'),
-      () => this.queueHealth.isHealthy('queue'),
-      () => this.sorobanHealth.isHealthy('soroban'),
-      () => this.stellarHealth.isHealthy('stellar'),
-    ]);
+    return this.runReadiness();
   }
 
   @Get('summary')

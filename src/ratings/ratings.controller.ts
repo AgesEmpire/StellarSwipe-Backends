@@ -10,11 +10,13 @@ import {
   ParseIntPipe,
   DefaultValuePipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RatingsService } from './ratings.service';
 import { SubmitRatingDto } from './dto/submit-rating.dto';
 import { RatingSummaryDto, RatingResponseDto } from './dto/rating-summary.dto';
 import { ProviderRating } from './entities/provider-rating.entity';
 
+@ApiTags('providers')
 @Controller('providers')
 export class RatingsController {
   constructor(private readonly ratingsService: RatingsService) {}

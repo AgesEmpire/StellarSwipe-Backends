@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Req,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FollowerService } from './services/follower.service';
 
@@ -15,6 +16,7 @@ import { FollowerService } from './services/follower.service';
  * Assumes req.user.id is populated by a JWT/Auth guard.
  * Attach your AuthGuard globally or per-controller as needed.
  */
+@ApiTags('providers')
 @Controller('providers')
 export class ProvidersController {
   constructor(private readonly followerService: FollowerService) {}

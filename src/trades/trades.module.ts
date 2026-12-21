@@ -4,6 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigService } from '@nestjs/config';
 import { Trade } from './entities/trade.entity';
+import { CopyPolicyModule } from './copy-policy/copy-policy.module';
+import { PositionLifecycleModule } from './position-lifecycle/position-lifecycle.module';
+import { SettlementStatusModule } from './settlement-status/settlement-status.module';
+import { TradeQuoteModule } from './quotes/trade-quote.module';
+import { SignalExecutionEligibilityModule } from './execution-eligibility/signal-execution-eligibility.recorder';
 import { AdvancedOrder } from './entities/advanced-order.entity';
 import { TradesController } from './trades.controller';
 import { AdvancedOrdersController } from './advanced-orders.controller';
@@ -59,9 +64,15 @@ import { TradeDlqCleanupService } from './services/trade-dlq-cleanup.service';
 import { DeadLetterService, DEAD_LETTER_QUEUE } from '../jobs/dead-letter.service';
 import { AtomicTransactionHelper } from '../common/database/atomic-transaction.helper';
 import { DataLoaderModule } from '../common/dataloader/dataloader.module';
+import { AuthorizationModule } from '../authorization/authorization.module';
 
 @Module({
   imports: [
+    CopyPolicyModule,
+    PositionLifecycleModule,
+    SettlementStatusModule,
+    TradeQuoteModule,
+    SignalExecutionEligibilityModule,
     CqrsModule,
     TypeOrmModule.forFeature([Trade, AdvancedOrder, Signal, TradeSagaEntity]),
     RiskManagerModule,
@@ -73,6 +84,7 @@ import { DataLoaderModule } from '../common/dataloader/dataloader.module';
     ScheduleModule.forRoot(),
     WebsocketModule,
     AuditModule,
+    AuthorizationModule,
     NotificationsModule,
     CanaryRoutingModule,
     DataLoaderModule,

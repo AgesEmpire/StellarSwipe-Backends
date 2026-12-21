@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger'
 import { AdminManagementService } from './admin.service';
 import { UserManagementQueryDto, SuspendUserDto } from './dto/user-management.dto';
 import { SignalModerationQueryDto, RemoveSignalDto } from './dto/signal-moderation.dto';
+import { AdjustBalanceDto } from './balance/adjust-balance.dto';
 import { AdminAnalyticsService } from './analytics/admin-analytics.service';
 import { AnalyticsQueryDto } from './analytics/dto/analytics-query.dto';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
@@ -16,6 +17,8 @@ import { RequireFlag } from '../feature-flags/decorators/require-flag.decorator'
 // import { UserRole } from '../users/enums/user-role.enum';
 import { TracingService } from '../tracing/tracing.service';
 import { PriorityQueueService } from '../queue/priority-queue.service';
+import { AchievementPreviewService } from './achievement-preview.service';
+import { PreviewAchievementEligibilityDto } from './dto/achievement-preview.dto';
 
 @ApiTags('Admin Management')
 @ApiBearerAuth()
@@ -27,6 +30,7 @@ export class AdminController {
         private readonly analyticsService: AdminAnalyticsService,
         private readonly tracingService: TracingService,
         private readonly priorityQueueService: PriorityQueueService,
+        private readonly achievementPreviewService: AchievementPreviewService,
     ) { }
 
     // --- USER MANAGEMENT ---
@@ -70,6 +74,29 @@ export class AdminController {
     ) {
         const adminId = req.user?.id || 'system-admin-id';
         return this.adminService.unsuspendUser(adminId, id);
+    }
+
+    @Post('balances/adjust')
+    @ApiOperation({ summary: 'Manually adjust an account balance (reason required, fully audited)' })
+    async adjustBalance(@Request() req: any, @Body() dto: AdjustBalanceDto) {
+        const adminId = req.user?.id || 'system-admin-id';
+        return this.adminService.adjustBalance(adminId, dto);
+    }
+
+    // --- ACHIEVEMENT ELIGIBILITY PREVIEW (read-only) ---
+
+    @Post('achievements/preview/:userId')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary:
+            'Preview achievement eligibility for a user under a proposed rule (no awards granted)',
+    })
+    @ApiParam({ name: 'userId', description: 'User ID' })
+    async previewAchievementEligibility(
+        @Param('userId') userId: string,
+        @Body() dto: PreviewAchievementEligibilityDto,
+    ) {
+        return this.achievementPreviewService.preview(userId, dto.rule);
     }
 
     // --- SIGNAL MODERATION ---

@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength, IsOptional, MaxLength, Matches } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, MinLength, IsOptional, MaxLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SanitizeEmail, SanitizeString } from '../../common/sanitizers/input.sanitizer';
 
@@ -14,12 +14,12 @@ export class RegisterDto {
   @MaxLength(128, { message: 'password must not exceed 128 characters' })
   password!: string;
 
-  @ApiPropertyOptional({ example: 'John Doe' })
+  @ApiProperty({ example: 'John Doe', maxLength: 100 })
   @IsString()
-  @IsOptional()
-  @MaxLength(100, { message: 'displayName must not exceed 100 characters' })
+  @IsNotEmpty()
+  @MaxLength(100, { message: 'name must not exceed 100 characters' })
   @SanitizeString()
-  displayName?: string;
+  name!: string;
 
   @ApiPropertyOptional({ example: 'johndoe' })
   @IsString()

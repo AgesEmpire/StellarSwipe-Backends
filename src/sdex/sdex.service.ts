@@ -158,6 +158,11 @@ export class SdexService {
   }
 
   private getCacheKey(assetPair: string): string {
-    return `${CachePrefix.SDEX}${assetPair}`;
+    // #1605 — namespace orderbook cache entries by network so testnet and
+    // mainnet data can never be served across networks.
+    const scope =
+      this.stellarConfig.networkScope ??
+      (this.stellarConfig.network === 'public' ? 'public' : 'testnet');
+    return `${CachePrefix.SDEX}${scope}:${assetPair}`;
   }
 }

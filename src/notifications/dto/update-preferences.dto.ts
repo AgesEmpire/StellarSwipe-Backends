@@ -2,7 +2,10 @@ import {
   IsBoolean,
   IsOptional,
   IsNumber,
+  IsIn,
+  IsString,
   Min,
+  Max,
   Matches,
   ValidateNested,
 } from 'class-validator';
@@ -34,6 +37,7 @@ export class QuietHoursDto {
   end?: string;
 
   @IsOptional()
+  @IsString()
   timezone?: string;
 }
 
@@ -57,6 +61,22 @@ export class ThresholdsDto {
   @IsNumber()
   @Min(0)
   marketing?: number;
+}
+
+export class DigestPreferenceDto {
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @IsIn(['hourly', 'daily'])
+  frequency?: 'hourly' | 'daily';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(23)
+  hour?: number;
 }
 
 export class UpdatePreferencesDto {
@@ -89,4 +109,13 @@ export class UpdatePreferencesDto {
   @ValidateNested()
   @Type(() => ThresholdsDto)
   thresholds?: ThresholdsDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DigestPreferenceDto)
+  digest?: DigestPreferenceDto;
+
+  @IsOptional()
+  @IsString()
+  locale?: string;
 }

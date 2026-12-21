@@ -10,7 +10,7 @@ This document describes the expected behavior of each health endpoint when indiv
 | `GET /api/v1/health/ready` | Readiness (can traffic be served?) | DB, Redis, queue, Stellar, Soroban |
 | `GET /api/v1/health/liveness` | Alias for `/healthz` | None |
 | `GET /api/v1/health/readiness` | Alias for `/ready` (DB, Redis, queue only) | DB, Redis, queue |
-| `GET /api/v1/health` | Full aggregate check | DB, Redis, Stellar, Soroban, queue, message broker |
+| `GET /api/v1/health` | Load balancer and monitoring check (public, not rate limited) | App, DB, Redis |
 | `GET /api/v1/health/broker` | Message broker (Kafka) check | Message broker only |
 | `GET /api/v1/health/summary` | Detailed status report | All services with latency |
 
@@ -104,7 +104,7 @@ This document describes the expected behavior of each health endpoint when indiv
 
 **Trigger:** The broker fails to deliver a round-trip probe message (`KafkaHealthIndicator`, `src/health/indicators/kafka.health.ts`).
 
-**Affected endpoints:** `/healthz` ✅ (still 200), `/broker` ❌ (503), aggregate `/health` ❌ (503)
+**Affected endpoints:** `/healthz` ✅ (still 200), `/broker` ❌ (503), `/health` ✅ (not checked)
 
 **Response (503):**
 ```json
@@ -119,7 +119,7 @@ This document describes the expected behavior of each health endpoint when indiv
 }
 ```
 
-**Note:** `KafkaService` (`src/streaming/kafka/kafka.service.ts`) is not yet wired into request-handling code paths, so the broker is intentionally excluded from `/ready` and `/readiness` — it does not currently gate traffic. It is included in the full `/health` check and `/health/summary` so operators still get visibility into it.
+**Note:** `KafkaService` (`src/streaming/kafka/kafka.service.ts`) is not yet wired into request-handling code paths, so the broker is intentionally excluded from `/ready` and `/readiness` — it does not currently gate traffic. It is included in `/health/broker` and `/health/summary` so operators still get visibility into it.
 
 **Recovery:** Restart the broker connection / underlying pod. Once a real Kafka client replaces the in-process stub, update this indicator to verify actual broker connectivity (e.g. `admin.describeCluster()`).
 

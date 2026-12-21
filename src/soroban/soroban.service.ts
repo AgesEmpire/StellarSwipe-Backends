@@ -28,6 +28,12 @@ import { SorobanFeeTrackerService } from '../common/services/soroban-fee-tracker
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { EntrypointKilledException } from '../feature-flags/exceptions/entrypoint-killed.exception';
 import { SorobanRpcResilienceService } from './soroban-rpc-resilience.service';
+import {
+  assertEnvelopeSubmittable,
+  lastValidLedgerForWindow,
+  lastValidLedgerFromBounds,
+  TransactionEnvelopeExpiredException,
+} from './transaction-validity';
 
 // Optional import for monitoring - will be injected if available
 interface SorobanMonitoringService {
@@ -53,10 +59,20 @@ interface InvokeOptions {
   timeoutMs?: number;
 }
 
+interface SimulationCacheEntry {
+  response: SorobanRpc.Api.SimulateTransactionResponse;
+  ledgerSequence: number;
+  expiresAt: number;
+}
+
+const SIMULATION_CACHE_TTL_MS = 5_000;
+const SIMULATION_CACHE_MAX_ENTRIES = 500;
+
 @Injectable()
 export class SorobanService implements OnModuleInit {
   private readonly logger = new Logger(SorobanService.name);
   private readonly server: SorobanRpc.Server;
+  private readonly simulationCache = new Map<string, SimulationCacheEntry>();
 
   constructor(
     private readonly stellarConfig: StellarConfigService,
@@ -138,13 +154,20 @@ export class SorobanService implements OnModuleInit {
         params,
       );
 
-      const transaction = new TransactionBuilder(account, {
+      // Bound the envelope to a ledger window so clients get an explicit
+      // submit-ready boundary (#1511). maxLedger is exclusive.
+      const assembledAtLedger = await this.getCurrentLedgerSequence();
+      const windowLastValidLedger = lastValidLedgerForWindow(assembledAtLedger);
+      const builder = new TransactionBuilder(account, {
         fee: BASE_FEE,
         networkPassphrase: this.stellarConfig.networkPassphrase,
       })
         .addOperation(operation)
-        .setTimeout(30)
-        .build();
+        .setTimeout(30);
+      if (windowLastValidLedger !== null) {
+        builder.setLedgerbounds(0, windowLastValidLedger + 1);
+      }
+      const transaction = builder.build();
 
       const simulation = await this.simulateTransaction(transaction);
 
@@ -165,6 +188,14 @@ export class SorobanService implements OnModuleInit {
       );
 
       prepared.sign(sourceKeypair);
+
+      // Never broadcast an envelope that can no longer be included.
+      const lastValidLedger =
+        lastValidLedgerFromBounds(prepared.ledgerBounds) ?? windowLastValidLedger;
+      assertEnvelopeSubmittable(
+        lastValidLedger,
+        await this.getCurrentLedgerSequence(),
+      );
 
       sendResponse = await this.withTimeout(
         () => this.server.sendTransaction(prepared),
@@ -217,6 +248,7 @@ export class SorobanService implements OnModuleInit {
         result,
         events,
         feeCharged: confirmed.feeCharged?.toString(),
+        lastValidLedger: lastValidLedger ?? undefined,
         error: success
           ? undefined
           : (confirmed as Record<string, unknown>).errorResultXdr?.toString() ||
@@ -255,7 +287,10 @@ export class SorobanService implements OnModuleInit {
         });
       }
       
-      if (error instanceof SorobanException) {
+      if (
+        error instanceof SorobanException ||
+        error instanceof TransactionEnvelopeExpiredException
+      ) {
         throw error;
       }
 
@@ -271,18 +306,83 @@ export class SorobanService implements OnModuleInit {
   async simulateTransaction(
     transaction: Transaction,
   ): Promise<SorobanRpc.Api.SimulateTransactionResponse> {
-    const simulation = await this.withTimeout(
+    const cacheKey = this.buildSimulationCacheKey(transaction);
+    const cached = this.simulationCache.get(cacheKey);
+
+    if (cached) {
+      const now = Date.now();
+      if (cached.expiresAt > now) {
+        const currentLedger = await this.getCurrentLedgerSequence();
+        if (currentLedger === cached.ledgerSequence) {
+          this.logger.debug(`Soroban simulation cache hit: ${cacheKey}`);
+          return cached.response;
+        }
+        this.logger.debug(
+          `Soroban simulation cache stale (ledger ${cached.ledgerSequence} -> ${currentLedger}): ${cacheKey}`,
+        );
+      }
+      this.simulationCache.delete(cacheKey);
+    }
+
+    const response = await this.withTimeout(
       () => this.server.simulateTransaction(transaction),
       'simulateTransaction',
     );
 
-    if (SorobanRpc.Api.isSimulationError(simulation)) {
-      throw new SorobanException(
-        `Simulation failed: ${simulation.error}`,
-      );
-    }
+    const ledgerSequence = await this.getCurrentLedgerSequence();
+    this.storeSimulationCacheEntry(cacheKey, response, ledgerSequence);
 
-    return simulation;
+    return response;
+  }
+
+  private buildSimulationCacheKey(transaction: Transaction): string {
+    const canonicalInputs = {
+      // #1605 — scope simulation cache entries by network as well as
+      // passphrase so cached simulations cannot cross networks.
+      networkScope: this.stellarConfig.networkScope,
+      network: this.stellarConfig.networkPassphrase,
+      source: transaction.source,
+      fee: transaction.fee,
+      sequence: transaction.sequence,
+      timebounds: transaction.timeBounds ?? null,
+      operations: transaction.operations.map((op) => op.toXDR('base64')),
+    };
+    return JSON.stringify(canonicalInputs);
+  }
+
+  private async getCurrentLedgerSequence(): Promise<number> {
+    try {
+      const latest = await this.withTimeout(
+        () => this.server.getLatestLedger(),
+        'getLatestLedger',
+      );
+      return latest.sequence;
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown ledger lookup error';
+      this.logger.warn(
+        `Failed to fetch latest ledger for simulation cache: ${errorMessage}`,
+      );
+      return -1;
+    }
+  }
+
+  private storeSimulationCacheEntry(
+    cacheKey: string,
+    response: SorobanRpc.Api.SimulateTransactionResponse,
+    ledgerSequence: number,
+  ): void {
+    if (this.simulationCache.size >= SIMULATION_CACHE_MAX_ENTRIES) {
+      const oldestKey = this.simulationCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.simulationCache.delete(oldestKey);
+      }
+    }
+    this.simulationCache.set(cacheKey, {
+      response,
+      ledgerSequence,
+      expiresAt: Date.now() + SIMULATION_CACHE_TTL_MS,
+    });
   }
 
   async getContractEvents(

@@ -6,10 +6,13 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ProviderAnalyticsService } from './provider-analytics.service';
 
+@ApiTags('providers')
 @Controller('providers/analytics')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 export class ProviderAnalyticsController {
   constructor(

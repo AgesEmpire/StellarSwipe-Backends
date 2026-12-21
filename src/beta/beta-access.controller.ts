@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { BetaAccessService } from './beta-access.service';
 import {
   CreateInviteCodeDto,
@@ -25,6 +26,7 @@ import {
 } from './dto';
 import { FeedbackStatus } from './entities/feedback.entity';
 
+@ApiTags('beta')
 @Controller('beta')
 export class BetaAccessController {
   constructor(private readonly betaAccessService: BetaAccessService) {}
@@ -141,7 +143,10 @@ export class BetaAccessController {
   @Post('waitlist/bulk-invite')
   @HttpCode(HttpStatus.OK)
   async bulkInviteFromWaitlist(@Body() dto: BulkInviteFromWaitlistDto) {
-    return this.betaAccessService.bulkInviteFromWaitlist(dto.count);
+    if (dto.dryRun) {
+      return this.betaAccessService.previewBulkInviteFromWaitlist(dto.count);
+    }
+    return this.betaAccessService.bulkInviteFromWaitlist(dto.count, dto.previewIds);
   }
 
   @Delete('waitlist/:id')

@@ -5,12 +5,16 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { RateLimit, RateLimitTier } from '../../common/decorators/rate-limit.decorator';
 import { SwipeService } from './swipe.service';
 import { SwipeIntentDto } from './dto/swipe-intent.dto';
 import { OrchestratorResult } from '../services/trade-execution-orchestrator.service';
+import { RejectDuplicateJsonKeys } from '../../common/decorators/reject-duplicate-json-keys.decorator';
 
+@ApiTags('trades')
 @Controller('trades/swipe')
+@RejectDuplicateJsonKeys()
 export class SwipeController {
   constructor(private readonly swipeService: SwipeService) {}
 

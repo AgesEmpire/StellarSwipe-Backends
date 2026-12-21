@@ -13,10 +13,27 @@ export const WEBHOOK_CONNECT_TIMEOUT_MS = 3_000;
 export const WEBHOOK_MAX_RESPONSE_BYTES = 8_192; // 8 KB
 /** Stored response body is capped at this many characters (post-serialization). */
 export const WEBHOOK_RESPONSE_BODY_MAX_CHARS = 2_048;
+/**
+ * #1377 — Maximum number of redirect hops sendWithValidatedRedirects will
+ * follow for a single delivery attempt. Each hop is revalidated against the
+ * SSRF rules before being followed, and the chain is aborted once this cap
+ * is exceeded so a malicious/compromised endpoint can't redirect forever.
+ */
+export const WEBHOOK_MAX_REDIRECTS = 5;
 export const WEBHOOK_BACKOFF_BASE_MS = 1000;
 export const WEBHOOK_BACKOFF_CAP_MS = 64000;
 export const WEBHOOK_BACKOFF_JITTER_MS = 1000;
 export const WEBHOOK_PERMANENTLY_FAILED_EVENT = 'WebhookPermanentlyFailed';
+/** Endpoint verification tokens expire after this long and are single-use. */
+export const WEBHOOK_VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+export const WEBHOOK_VERIFICATION_EVENT = 'webhook.verification';
+/**
+ * Events held while an endpoint is paused are kept this long. On resume, held
+ * deliveries older than this are marked `expired` instead of being sent.
+ */
+export const WEBHOOK_PAUSE_RETENTION_MS = 72 * 60 * 60 * 1000;
+/** Payload schema selected when a delivery is enqueued; pinned on the delivery row so retries keep it. */
+export const WEBHOOK_PAYLOAD_SCHEMA_VERSION = 1;
 
 /** Classify an axios error for retry-policy decisions. */
 export type WebhookFailureKind = 'timeout' | 'network' | 'http' | 'unknown';

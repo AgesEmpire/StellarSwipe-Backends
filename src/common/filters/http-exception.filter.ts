@@ -4,6 +4,7 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
@@ -14,8 +15,9 @@ import { TRACE_ID_HEADER } from '../../tracing/tracing.service';
 
 /**
  * Standardised error payload returned by every API endpoint.
- * This filter ensures HttpException responses follow the same schema as other
- * global failures and include field-specific validation details when available.
+ * Registered globally in main.ts, the filter handles both HttpExceptions (with
+ * field-specific validation details when available) and unexpected errors, which
+ * are returned as a generic 500 and logged in full on the server only.
  */
 export interface ErrorPayload extends ErrorResponseDto {
   requestId?: string;
@@ -23,18 +25,24 @@ export interface ErrorPayload extends ErrorResponseDto {
   traceId?: string;
 }
 
-@Catch(HttpException)
+@Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
-  catch(exception: HttpException, host: ArgumentsHost): void {
+  catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request>();
     const res = ctx.getResponse<Response>();
 
-    const statusCode = exception.getStatus();
-    const body = exception.getResponse();
-    const message = this.extractMessage(body, exception.message);
+    const httpException = this.toHttpException(exception);
+    const statusCode = httpException.getStatus();
+    const isInternalError = statusCode === HttpStatus.INTERNAL_SERVER_ERROR;
+    // A 500 is often built from a caught error's message, so its body is never
+    // forwarded to the client.
+    const body = isInternalError ? undefined : httpException.getResponse();
+    const message = isInternalError
+      ? 'Internal server error'
+      : this.extractMessage(body, httpException.message);
     const errorCode = this.extractErrorCode(body, statusCode);
     const error = this.statusToErrorName(statusCode);
     const details = this.extractDetails(body);
@@ -53,11 +61,57 @@ export class HttpExceptionFilter implements ExceptionFilter {
       ...(details ? { details } : {}),
     };
 
-    this.logger.warn(
-      `${req.method} ${req.url} → ${statusCode}${requestId ? ` [${requestId}]` : ''}`,
-    );
+    this.logException(exception, req, statusCode, requestId);
+
+    // The response may already be streaming, in which case it can only be ended.
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
 
     res.status(statusCode).json(payload);
+  }
+
+  private toHttpException(exception: unknown): HttpException {
+    if (exception instanceof HttpException) return exception;
+
+    // Express middleware (e.g. the body parser) throws `http-errors` objects.
+    // `expose` marks the ones whose message is safe to send to the client.
+    const { expose, statusCode, message } = (exception ?? {}) as {
+      expose?: boolean;
+      statusCode?: number;
+      message?: string;
+    };
+    if (expose === true && statusCode >= 400 && statusCode < 500) {
+      return new HttpException(message, statusCode);
+    }
+
+    return new InternalServerErrorException();
+  }
+
+  private logException(
+    exception: unknown,
+    req: Request,
+    statusCode: number,
+    requestId?: string,
+  ): void {
+    const user = (req as Request & { user?: { id?: string; userId?: string } }).user;
+    const userId = user?.id ?? user?.userId;
+    const summary =
+      `${req.method} ${req.url} → ${statusCode}` +
+      (requestId ? ` [${requestId}]` : '') +
+      (userId ? ` userId=${userId}` : '');
+
+    if (statusCode < HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logger.warn(summary);
+      return;
+    }
+
+    if (exception instanceof Error) {
+      this.logger.error(`${summary}: ${exception.message}`, exception.stack);
+    } else {
+      this.logger.error(`${summary}: ${String(exception)}`);
+    }
   }
 
   private statusToErrorName(statusCode: number): string {

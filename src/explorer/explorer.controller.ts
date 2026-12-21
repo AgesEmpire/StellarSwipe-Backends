@@ -1,4 +1,5 @@
 import { Controller, Get, Query, Param } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ExplorerService } from './explorer.service';
 import {
   ExplorerLinkDto,
@@ -6,6 +7,7 @@ import {
   AssetVerificationDto,
 } from './dto/explorer-link.dto';
 
+@ApiTags('explorer')
 @Controller('explorer')
 export class ExplorerController {
   constructor(private readonly explorerService: ExplorerService) {}
