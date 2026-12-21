@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import {
@@ -10,6 +10,7 @@ import {
   NotificationStatus,
   resolveNotificationPriority,
 } from './entities/notification.entity';
+import { CursorPage, CursorPaginationDto, cursorPaginate } from '../common/pagination';
 import { SendNotificationDto } from './dto/send-notification.dto';
 import { PreferencesService } from './preferences/preferences.service';
 import { ConsentService } from './consent.service';
@@ -275,17 +276,17 @@ export class NotificationService implements OnModuleInit {
    */
   async findUnreadForUser(
     userId: string,
-    page: number = 1,
-    limit: number = 20,
-  ): Promise<{ data: Notification[]; total: number; unread: number }> {
-    const [data, total] = await this.notificationRepository.findAndCount({
-      where: { userId, readAt: IsNull() },
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    pagination: CursorPaginationDto,
+  ): Promise<CursorPage<Notification> & { total: number; unread: number }> {
+    const query = this.notificationRepository
+      .createQueryBuilder('notification')
+      .where('notification.userId = :userId', { userId })
+      .andWhere('notification.readAt IS NULL');
+    // Count before cursorPaginate narrows the query to a single page.
+    const total = await query.getCount();
+    const page = await cursorPaginate(query, pagination);
 
-    return { data, total, unread: total };
+    return { ...page, total, unread: total };
   }
 
   async markAsRead(id: string, userId: string): Promise<Notification> {

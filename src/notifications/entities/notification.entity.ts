@@ -180,7 +180,8 @@ export class Notification {
   @Column({ name: 'delivery_state', type: 'varchar', length: 20, nullable: true })
   deliveryState?: NotificationDeliveryState | null;
 
-  @CreateDateColumn({ name: 'created_at' })
+  /** Millisecond precision so pagination cursors (JS dates) match it exactly. */
+  @CreateDateColumn({ name: 'created_at', precision: 3 })
   createdAt!: Date;
 
   @UpdateDateColumn({ name: 'updated_at' })

@@ -1,6 +1,5 @@
 import { Global, Module } from '@nestjs/common';
 import { LoggerService } from './logger.service';
-import { ToolInvocationAuditService } from './tool-invocation-audit.service';
 import { CorrelationModule } from '../correlation/correlation.module';
 
 /**
@@ -11,7 +10,7 @@ import { CorrelationModule } from '../correlation/correlation.module';
 @Global()
 @Module({
   imports: [CorrelationModule],
-  providers: [LoggerService, ToolInvocationAuditService],
-  exports: [LoggerService, ToolInvocationAuditService],
+  providers: [LoggerService],
+  exports: [LoggerService],
 })
 export class LoggerModule {}

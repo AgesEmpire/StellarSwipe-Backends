@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
+import { CursorPage, CursorPaginationDto, cursorPaginate } from '../common/pagination';
 import { User } from '../users/entities/user.entity';
 import { MatchProfileDto, MatchResponseDto } from './dto/match-response.dto';
 import { Match } from './entities/match.entity';
@@ -14,9 +15,15 @@ export class MatchesService {
     private readonly matchRepository: Repository<Match>,
   ) {}
 
-  async findAll(userId: string): Promise<MatchResponseDto[]> {
-    const matches = await this.matchesOf(userId).orderBy('match.matchedAt', 'DESC').getMany();
-    return matches.map((match) => this.toResponse(match, userId));
+  /** Matches of a user, newest first. */
+  async findAll(
+    userId: string,
+    pagination: CursorPaginationDto,
+  ): Promise<CursorPage<MatchResponseDto>> {
+    const page = await cursorPaginate(this.matchesOf(userId), pagination, {
+      sortField: 'matchedAt',
+    });
+    return { data: page.data.map((match) => this.toResponse(match, userId)), meta: page.meta };
   }
 
   async findOne(id: string, userId: string): Promise<MatchResponseDto> {

@@ -1,4 +1,5 @@
 export * from './correlation-id';
+export * from './request-id';
 export {
   CorrelationIdStore,
   CORRELATION_ID_HEADER,
