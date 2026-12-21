@@ -1,5 +1,4 @@
-
-import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -54,8 +53,8 @@ export class AuthController {
     @ApiResponse({ status: 409, description: 'Email or username is already in use' })
     @ApiResponse({ status: 429, description: 'Too many registration attempts — see Retry-After header' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 5, window: 60, keyBy: ['email'], accountLimit: 3, accountWindow: 300 })
-    async register(@Body() dto: RegisterDto): Promise<UserProfileDto> {
-        return this.authService.register(dto);
+    async register(@Body() dto: RegisterDto, @Query('ref') ref?: string): Promise<UserProfileDto> {
+        return this.authService.register(dto, ref);
     }
 
     @Post('login')
@@ -151,85 +150,23 @@ export class AuthController {
     async logout(@Req() req: Request) {
         const sessionId: string | undefined = (req as any).user?.sessionId;
         if (sessionId) await this.sessionManager.deleteSession(sessionId);
-        return { message: 'Logged out' };
+        return { message: 'Logged out successfully' };
     }
 
-    @Post('logout-all')
-    @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Revoke all sessions for the authenticated user' })
-    @ApiResponse({ status: 200, description: 'All sessions revoked' })
-    async logoutAll(@Req() req: Request) {
-        const userId: string | undefined = (req as any).user?.id;
-        if (userId) await this.sessionManager.deleteAllUserSessions(userId);
-        return { message: 'All sessions revoked' };
-    }
-
-    @Get('sessions')
+    @Get('me/referrals')
     @UseGuards(JwtAuthGuard)
     @ApiBearerAuth()
-    @ApiOperation({ summary: 'List the authenticated user\'s active sessions' })
-    @ApiResponse({ status: 200, description: 'Active sessions for the current user' })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    async listSessions(@Req() req: Request) {
-        const userId: string | undefined = (req as any).user?.id;
-        const currentSessionId: string | undefined = (req as any).user?.sessionId;
-        const sessions = await this.sessionManager.getUserSessions(userId);
-        return sessions.map((session: any) => ({
-            ...session,
-            current: session.id === currentSessionId,
-        }));
+    @ApiOperation({ summary: 'Get referral statistics for the current user' })
+    @ApiResponse({ status: 200, description: 'Total referrals and list of referred users' })
+    async getMyReferrals(@Req() req: Request) {
+        const userId: string = (req as any).user?.id;
+        return this.authService.getReferralStats(userId);
     }
 
-    @Delete('sessions/:id')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Revoke one of the authenticated user\'s sessions' })
-    @ApiResponse({ status: 200, description: 'Session revoked' })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    @ApiResponse({ status: 404, description: 'Session not found for the current user' })
-    async revokeSession(@Param('id') id: string, @Req() req: Request) {
-        const userId: string | undefined = (req as any).user?.id;
-        return this.sessionManager.revokeUserSession(userId, id);
-    }
-
-    @Delete('sessions')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Revoke all of the authenticated user\'s sessions except the current one' })
-    @ApiResponse({ status: 200, description: 'Other sessions revoked' })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    async revokeOtherSessions(@Req() req: Request) {
-        const userId: string | undefined = (req as any).user?.id;
-        const currentSessionId: string | undefined = (req as any).user?.sessionId;
-        return this.sessionManager.revokeOtherUserSessions(userId, currentSessionId);
-    }
-
-    @Post('mfa/recovery-codes/regenerate')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    @Audit({ action: AuditAction.MFA_RECOVERY_CODES_REGENERATED, resource: 'auth' })
-    @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Regenerate MFA recovery codes, invalidating the previous set' })
-    @ApiResponse({ status: 200, description: 'New recovery codes issued; previous codes are no longer valid. Codes are shown only once.' })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    @ApiResponse({ status: 429, description: 'Too many requests — see Retry-After header' })
-    @RateLimit({ tier: RateLimitTier.AUTH, limit: 5, window: 60 })
-    async regenerateRecoveryCodes(@Req() req: Request) {
-        const userId: string | undefined = (req as any).user?.id;
-        return this.authService.regenerateRecoveryCodes(userId);
-    }
-
-    /**
-     * Holds a password-recovery response until RECOVERY_MIN_RESPONSE_MS has
-     * elapsed since `startedAt`, so latency does not reveal whether the
-     * account exists.
-     */
     private async holdForUniformTiming(startedAt: number): Promise<void> {
-        const remaining = RECOVERY_MIN_RESPONSE_MS - (Date.now() - startedAt);
-        if (remaining > 0) {
-            await new Promise((resolve) => setTimeout(resolve, remaining));
+        const elapsed = Date.now() - startedAt;
+        if (elapsed < RECOVERY_MIN_RESPONSE_MS) {
+            await new Promise((resolve) => setTimeout(resolve, RECOVERY_MIN_RESPONSE_MS - elapsed));
         }
     }
 }
