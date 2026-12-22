@@ -7,7 +7,7 @@ import { FeeEstimateResult, FeeEstimateService } from './fee-estimate.service';
 @ApiTags('Stellar Fees')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
-@Controller('api/v1/stellar/fees')
+@Controller('stellar/fees')
 export class FeeEstimateController {
   constructor(private readonly fees: FeeEstimateService) {}
 

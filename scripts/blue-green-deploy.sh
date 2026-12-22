@@ -29,7 +29,7 @@ ENVIRONMENT=${1:?Usage: blue-green-deploy.sh <environment> <new_image_tag>}
 NEW_IMAGE=${2:?Usage: blue-green-deploy.sh <environment> <new_image_tag>}
 NAMESPACE="stellarswipe-${ENVIRONMENT}"
 SERVICE_NAME="stellarswipe-api"
-HEALTH_PATH="/api/v1/health"
+HEALTH_PATH="/v1/health"
 HEALTH_RETRIES=12          # 12 × 5s = 60 s max
 HEALTH_RETRY_INTERVAL=5    # seconds between retries
 ROLLOUT_TIMEOUT=300        # seconds to wait for k8s rollout

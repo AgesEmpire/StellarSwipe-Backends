@@ -103,7 +103,7 @@ describe('ExportsService', () => {
         expect.objectContaining({
           status: ExportStatus.COMPLETED,
           rowCount: 500,
-          downloadUrl: expect.stringContaining('/api/v1/exports/exp-1/download?token='),
+          downloadUrl: expect.stringContaining('/v1/exports/exp-1/download?token='),
           urlExpiresAt: expect.any(Date),
         }),
       );
@@ -142,7 +142,7 @@ describe('ExportsService', () => {
         userId,
         status: ExportStatus.COMPLETED,
         urlExpiresAt: new Date(Date.now() - 1000),
-        downloadUrl: '/api/v1/exports/exp-1/download?token=abc',
+        downloadUrl: '/v1/exports/exp-1/download?token=abc',
       });
 
       await expect(service.validateDownload(userId, 'exp-1', 'abc')).rejects.toThrow(

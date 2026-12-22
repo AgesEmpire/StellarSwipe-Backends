@@ -99,7 +99,7 @@ Start development server:
 npm run start:dev
 ```
 
-The API will be available at `http://localhost:3000/api/v1`
+The API will be available at `http://localhost:3000/v1`
 
 ### With Docker
 
@@ -182,7 +182,7 @@ https://soroban-testnet.stellar.org:443
 
 ### Global Configuration
 
-- **Global Prefix**: `/api/v1`
+- **Global Prefix**: `/v1`
 - **Exception Filter**: Catches all errors and formats responses
 - **Interceptors**: Logging and response transformation
 - **Validation**: Automatic DTO validation
@@ -208,7 +208,7 @@ Error response:
   "statusCode": 400,
   "message": "Error message",
   "timestamp": "2026-01-19T12:00:00.000Z",
-  "path": "/api/v1/endpoint"
+  "path": "/v1/endpoint"
 }
 ```
 
@@ -357,13 +357,13 @@ Jobs that exhaust all retries land in the `dead-letter` queue. Operators can:
 
 ```bash
 # List dead-lettered jobs
-GET /api/v1/admin/dead-letter
+GET /v1/admin/dead-letter
 
 # Retry a specific DLQ entry
-POST /api/v1/admin/dead-letter/:id/retry
+POST /v1/admin/dead-letter/:id/retry
 
 # Discard a DLQ entry permanently
-DELETE /api/v1/admin/dead-letter/:id
+DELETE /v1/admin/dead-letter/:id
 ```
 
 ### Payload Versioning
@@ -381,17 +381,17 @@ Changing the payload shape:
 
 ```bash
 # View all registered cron jobs and last execution status
-GET /api/v1/jobs/status
+GET /v1/jobs/status
 
 # View execution history for a job
-GET /api/v1/jobs/:name/history
+GET /v1/jobs/:name/history
 
 # Trigger a job immediately
-POST /api/v1/jobs/:name/trigger
+POST /v1/jobs/:name/trigger
 
 # Pause / resume a job
-POST /api/v1/jobs/:name/pause
-POST /api/v1/jobs/:name/resume
+POST /v1/jobs/:name/pause
+POST /v1/jobs/:name/resume
 ```
 
 Every replica registers the same cron jobs, so each run takes a Redis lease (`stellarswipe:lock:scheduled-job:<name>`) first. Only the replica holding the lease executes the job; the others skip that tick. The lease is renewed while the job runs and released when it finishes. If a replica crashes mid-run, the lease expires after `lockTtlMs` (default 5 minutes, set per job in `JobDefinition`) and the next tick runs normally. If Redis is unreachable, the run is skipped rather than executed on every replica.
@@ -401,8 +401,8 @@ Every replica registers the same cron jobs, so each run takes a Redis lease (`st
 Queue connectivity is included in the readiness probe:
 
 ```bash
-GET /api/v1/health/queue   # queue-only check
-GET /api/v1/health/ready   # full readiness (DB + Redis + queue + blockchain)
+GET /v1/health/queue   # queue-only check
+GET /v1/health/ready   # full readiness (DB + Redis + queue + blockchain)
 ```
 
 A `503` on `/health/queue` means Redis is unreachable (Bull uses Redis). Restore Redis connectivity — Bull reconnects automatically.
@@ -521,26 +521,26 @@ The script exits with code `1` and prints the offending cycles if circular modul
 2. Extract the shared logic into a new `CommonModule` that both modules can import without creating a cycle.
 3. Re-run `npm run docs:module-graph` to confirm the cycle is gone.
 
-## Docker Compose Dev Profiles
+## Docker Compose
 
-The `docker-compose.yml` defines profiles so you can start only the services a given module needs instead of the full stack.
-
-| Profile | Services started | Use case |
-|---------|-----------------|----------|
-| *(none — default)* | app + postgres + redis | Full local development |
-| `db-only` | postgres | DB-focused module tests |
-| `cache-only` | redis | Cache / session module tests |
+`docker-compose.yml` runs the app, PostgreSQL and Redis for local development. Every variable has a development default; put overrides in a `.env` file.
 
 ```bash
-# Full stack (default)
+# Full stack
 docker-compose up -d
 
-# Postgres only
-docker-compose --profile db-only up -d
-
-# Redis only
-docker-compose --profile cache-only up -d
+# Single services
+docker-compose up -d postgres
+docker-compose up -d redis
 ```
+
+## Development Data
+
+`npm run seed` fills the database with 60 fake users and their preferences, interests, swipes, matches and messages. It can be run repeatedly, and skips the fake data when `NODE_ENV` is `production` or `mainnet`. See [src/database/seeds/README.md](src/database/seeds/README.md).
+
+## E2E Tests
+
+`npm run test:e2e` covers registration, login, profile update, swipe, match and chat. It **drops and recreates** the schema of the PostgreSQL database named by `TEST_DATABASE_NAME` (default `stellarswipe_test`), and refuses to run unless that name contains `test`. The connection is set with `TEST_DATABASE_HOST`, `_PORT`, `_USER` and `_PASSWORD`.
 
 ## Documentation
 

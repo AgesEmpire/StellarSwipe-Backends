@@ -105,6 +105,108 @@ export class AdminManagementService {
         return user;
     }
 
+    // CONTENT MODERATION QUEUE
+    async getReports(query: { status?: string; page?: number; limit?: number } = {}) {
+        const page = query.page || 1;
+        const limit = query.limit || 20;
+
+        const qb = this.auditLogRepository.createQueryBuilder('report')
+            .where('report.resource = :resource', { resource: 'Report' });
+
+        if (query.status) {
+            qb.andWhere("report.metadata->>'status' = :status", { status: query.status });
+        }
+
+        qb.orderBy('report.createdAt', 'DESC');
+        qb.skip((page - 1) * limit).take(limit);
+
+        const [reports, total] = await qb.getManyAndCount();
+
+        const items = await Promise.all(
+            reports.map(async (report) => {
+                const metadata = report.metadata || {};
+                const reporter = metadata.reporterId
+                    ? await this.userRepository.findOne({ where: { id: metadata.reporterId } })
+                    : null;
+                const reportedUser = metadata.reportedUserId
+                    ? await this.userRepository.findOne({ where: { id: metadata.reportedUserId } })
+                    : null;
+
+                return {
+                    id: report.id,
+                    reason: metadata.reason,
+                    status: metadata.status || 'pending',
+                    reporter: reporter
+                        ? { id: reporter.id, username: reporter.username, email: reporter.email }
+                        : null,
+                    reportedUser: reportedUser
+                        ? { id: reportedUser.id, username: reportedUser.username, email: reportedUser.email }
+                        : null,
+                    createdAt: report.createdAt,
+                };
+            }),
+        );
+
+        return {
+            items,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+            },
+        };
+    }
+
+    async updateReport(
+        adminId: string,
+        reportId: string,
+        dto: { status: 'reviewed' | 'actioned' | 'dismissed'; action?: 'warn' | 'ban' | 'dismiss'; reason?: string },
+    ) {
+        const allowedStatuses = ['reviewed', 'actioned', 'dismissed'];
+        if (!allowedStatuses.includes(dto.status)) {
+            throw new BadRequestException(`Invalid report status: ${dto.status}`);
+        }
+
+        const report = await this.auditLogRepository.findOne({
+            where: { id: reportId, resource: 'Report' },
+        });
+        if (!report) {
+            throw new NotFoundException(`Report with ID ${reportId} not found`);
+        }
+
+        const metadata = report.metadata || {};
+        metadata.status = dto.status;
+        if (dto.action) {
+            metadata.action = dto.action;
+        }
+        if (dto.reason) {
+            metadata.reviewReason = dto.reason;
+        }
+        metadata.reviewedBy = adminId;
+        metadata.reviewedAt = new Date().toISOString();
+        report.metadata = metadata;
+
+        await this.auditLogRepository.save(report);
+
+        if (dto.status === 'actioned' && dto.action === 'ban' && metadata.reportedUserId) {
+            const reportedUser = await this.userRepository.findOne({
+                where: { id: metadata.reportedUserId },
+            });
+            if (reportedUser && reportedUser.isActive) {
+                reportedUser.isActive = false;
+                await this.userRepository.save(reportedUser);
+                await this.logAdminAction(adminId, AuditAction.USER_SUSPENDED, 'User', reportedUser.id, {
+                    reason: dto.reason || 'Banned via report moderation',
+                    reportId,
+                });
+                this.eventEmitter.emit('provider.deleted', reportedUser.id);
+            }
+        }
+
+        return report;
+    }
+
     // SIGNAL MODERATION
     async getFlaggedSignals(query: SignalModerationQueryDto) {
         const qb = this.signalRepository.createQueryBuilder('signal')
@@ -209,27 +311,32 @@ export class AdminManagementService {
                         currency: dto.currency,
                         before,
                         after,
+                        adjustmentId: adjustment.id,
                         reason,
-                        timestamp: adjustment.createdAt.toISOString(),
                     },
                 }),
             );
 
-            return adjustment;
+            return { balance, adjustment };
         });
     }
 
-    // AUDIT LOGGING HELPER
-    private async logAdminAction(adminId: string, action: AuditAction, resource: string, resourceId: string, metadata?: Record<string, any>) {
-        const auditLog = this.auditLogRepository.create({
-            userId: adminId,
-            action: action,
-            status: AuditStatus.SUCCESS,
-            resource,
-            resourceId,
-            metadata: metadata || {}
-        });
-
-        await this.auditLogRepository.save(auditLog);
+    private async logAdminAction(
+        adminId: string,
+        action: AuditAction,
+        resource: string,
+        resourceId: string,
+        metadata?: Record<string, any>,
+    ) {
+        await this.auditLogRepository.save(
+            this.auditLogRepository.create({
+                userId: adminId,
+                action,
+                status: AuditStatus.SUCCESS,
+                resource,
+                resourceId,
+                metadata,
+            }),
+        );
     }
 }

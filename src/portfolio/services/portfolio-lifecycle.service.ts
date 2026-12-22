@@ -19,6 +19,8 @@ export interface CreatePortfolioInput {
 export interface ApplyTradeInput {
   tradeId: string;
   fillId?: string;
+  /** Stellar fill reference (Horizon operation / trade id). */
+  stellarFillRef?: string;
   userId: string;
   asset: string;
   side: 'BUY' | 'SELL';

@@ -6,16 +6,17 @@ import { Notification } from './entities/notification.entity';
 import { NotificationPreference } from './preferences/entities/notification-preference.entity';
 import { NotificationTemplate } from './entities/notification-template.entity';
 import { UserConsent } from './entities/user-consent.entity';
-import {
-  NotificationDeliveryAuditLog,
-} from './entities/notification-delivery-audit-log.entity';
+import { NotificationDeliveryAuditLog } from './entities/notification-delivery-audit-log.entity';
 import { ConsentService } from './consent.service';
 import { ConsentController } from './consent.controller';
 import { PreferencesService } from './preferences/preferences.service';
 import { PreferencesController } from './preferences/preferences.controller';
 import { NotificationPreferencesService } from './preferences/notification-preferences.service';
 import { PreferenceController } from './preferences/preference.controller';
-import { NotificationService, NOTIFICATION_QUEUE } from './notification.service';
+import {
+  NotificationService,
+  NOTIFICATION_QUEUE,
+} from './notification.service';
 import { NotificationsService } from './notifications.service';
 import { NotificationController } from './notification.controller';
 import { NotificationRetryService } from './notification-retry.service';
@@ -30,19 +31,66 @@ import { NotificationProviderReceipt } from './entities/notification-provider-re
 import { NotificationReceiptService } from './receipts/notification-receipt.service';
 import { NotificationReceiptController } from './receipts/notification-receipt.controller';
 import { MatchMessageListener } from './listeners/match-message.listener';
+import { DeviceToken } from './push/device-token.entity';
+import { DeviceTokenController } from './push/device-token.controller';
+import { FcmService } from './push/fcm.service';
+import { PushListener } from './push/push.listener';
+import { PushProcessor } from './push/push.processor';
+import { PUSH_QUEUE, PushService } from './push/push.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Notification, NotificationPreference, NotificationTemplate, UserConsent, NotificationDeliveryAuditLog, NotificationProviderReceipt]),
-    BullModule.registerQueue({ name: NOTIFICATION_QUEUE }),
+    TypeOrmModule.forFeature([
+      Notification,
+      NotificationPreference,
+      NotificationTemplate,
+      UserConsent,
+      NotificationDeliveryAuditLog,
+      NotificationProviderReceipt,
+      DeviceToken,
+    ]),
+    BullModule.registerQueue(
+      { name: NOTIFICATION_QUEUE },
+      { name: PUSH_QUEUE },
+    ),
     ScheduleModule.forRoot(),
     JobsModule,
     WebsocketModule,
     I18nModule,
   ],
-  controllers: [NotificationController, PreferencesController, PreferenceController, NotificationTcpController, ConsentController],
-  providers: [NotificationService, NotificationsService, PreferencesService, NotificationPreferencesService, NotificationProcessor, NotificationTemplateService, ConsentService, DigestService, NotificationRetryService, MatchMessageListener],
-  exports: [NotificationService, NotificationsService, PreferencesService, NotificationPreferencesService, NotificationTemplateService, ConsentService, DigestService],
+  controllers: [
+    NotificationController,
+    PreferencesController,
+    PreferenceController,
+    NotificationTcpController,
+    ConsentController,
+    DeviceTokenController,
+  ],
+  providers: [
+    NotificationService,
+    NotificationsService,
+    PreferencesService,
+    NotificationPreferencesService,
+    NotificationProcessor,
+    NotificationTemplateService,
+    ConsentService,
+    DigestService,
+    NotificationRetryService,
+    MatchMessageListener,
+    FcmService,
+    PushService,
+    PushProcessor,
+    PushListener,
+  ],
+  exports: [
+    NotificationService,
+    NotificationsService,
+    PreferencesService,
+    NotificationPreferencesService,
+    NotificationTemplateService,
+    ConsentService,
+    DigestService,
+  ],
 })
 export class NotificationsModule implements OnModuleInit {
   constructor(private readonly templateService: NotificationTemplateService) {}
@@ -52,5 +100,3 @@ export class NotificationsModule implements OnModuleInit {
     await this.templateService.ensureDefaultTemplates();
   }
 }
-
-

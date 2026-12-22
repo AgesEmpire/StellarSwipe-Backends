@@ -19,7 +19,7 @@ import { PrometheusService } from '../metrics/prometheus.service';
  * - Request size: read from Content-Length header (O(1), no body buffering).
  * - Response size: patch res.write / res.end to count chunks as they stream out.
  *
- * Metrics exposed on the existing /api/v1/metrics endpoint.
+ * Metrics exposed on the existing /v1/metrics endpoint.
  */
 @Injectable()
 export class PayloadSizeInterceptor implements NestInterceptor {

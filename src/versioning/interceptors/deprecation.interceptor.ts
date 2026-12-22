@@ -22,7 +22,7 @@ import {
  *
  *   Deprecation: true
  *   Sunset: <date>          (when sunsetDate is provided)
- *   Link: </api/v2>; rel="successor-version"  (when successorVersion is provided)
+ *   Link: </v2>; rel="successor-version"  (when successorVersion is provided)
  *   X-Deprecation-Notice: <human-readable message>
  *
  * This works in tandem with VersionResolverMiddleware which handles
@@ -57,7 +57,7 @@ export class DeprecationInterceptor implements NestInterceptor {
       if (options?.successorVersion) {
         res.setHeader(
           'Link',
-          `</api/v${options.successorVersion}>; rel="successor-version"`,
+          `</v${options.successorVersion}>; rel="successor-version"`,
         );
       }
 

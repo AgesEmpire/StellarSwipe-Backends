@@ -20,7 +20,7 @@ export class ExampleController {
    * 
    * Usage:
    * curl -H "Authorization: Bearer sk_live_..." \
-   *   http://localhost:3000/api/v1/example/signals
+   *   http://localhost:3000/v1/example/signals
    */
   @Get('signals')
   @RequireScopes('read:signals')

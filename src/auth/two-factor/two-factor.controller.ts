@@ -51,6 +51,53 @@ export class TwoFactorController {
   }
 
   /**
+   * POST /auth/2fa/enable
+   * Generates a TOTP secret and returns the otpauth QR code URI.
+   * Confirm with POST /auth/2fa/enable/confirm, which activates 2FA and returns backup codes.
+   */
+  @Post('enable')
+  @HttpCode(HttpStatus.OK)
+  async enable(@Req() req: AuthenticatedRequest) {
+    const result = await this.twoFactorService.initiateEnrollment(
+      req.user.id,
+      req.user.email,
+    );
+    return {
+      ...result,
+      message:
+        'Scan the QR code, then call POST /auth/2fa/enable/confirm with a valid TOTP code to receive backup codes.',
+    };
+  }
+
+  /**
+   * POST /auth/2fa/enable/confirm
+   * Verifies the first TOTP code, activates 2FA and returns one-time backup codes.
+   */
+  @Post('enable/confirm')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 60 })
+  async confirmEnable(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: Enable2faDto,
+  ) {
+    return this.confirmEnrollment(req, dto);
+  }
+
+  /**
+   * POST /auth/2fa/disable
+   * Disable 2FA. Requires the current TOTP code (or a backup code).
+   */
+  @Post('disable')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit({ tier: RateLimitTier.AUTHENTICATED, limit: 5, window: 60 })
+  async disablePost(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: Verify2faDto,
+  ) {
+    return this.disable(req, dto);
+  }
+
+  /**
    * POST /auth/2fa/enroll
    * Step 1 of enrollment — generates TOTP secret and returns QR code.
    */

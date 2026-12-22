@@ -13,7 +13,7 @@ const headers = { 'Content-Type': 'application/json' };
 export function trades() {
   // Login first
   const loginRes = http.post(
-    `${BASE_URL}/api/v1/auth/login`,
+    `${BASE_URL}/v1/auth/login`,
     JSON.stringify({ email: TEST_EMAIL, password: TEST_PASS }),
     { headers },
   );
@@ -37,7 +37,7 @@ export function trades() {
   };
 
   group('list positions', () => {
-    const res = http.get(`${BASE_URL}/api/v1/trades/positions`, {
+    const res = http.get(`${BASE_URL}/v1/trades/positions`, {
       headers: authHeaders,
     });
 
@@ -50,7 +50,7 @@ export function trades() {
   sleep(0.5);
 
   group('list trade history', () => {
-    const res = http.get(`${BASE_URL}/api/v1/trades?page=1&limit=20`, {
+    const res = http.get(`${BASE_URL}/v1/trades?page=1&limit=20`, {
       headers: authHeaders,
     });
 
@@ -70,7 +70,7 @@ export function trades() {
   sleep(0.5);
 
   group('get market data', () => {
-    const res = http.get(`${BASE_URL}/api/v1/market-data/XLM`, {
+    const res = http.get(`${BASE_URL}/v1/market-data/XLM`, {
       headers: authHeaders,
     });
 

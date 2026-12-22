@@ -60,7 +60,7 @@ STELLAR_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
   'frame-ancestors': ["'none'"],
   'base-uri': ["'self'"],
   'form-action': ["'self'"],
-  'report-uri': ['/api/v1/csp-report'],
+  'report-uri': ['/v1/csp-report'],
 }
 ```
 
@@ -95,7 +95,7 @@ render(@Req() req: Request, @Res() res: Response) {
 
 ### Violation Reporting
 
-CSP violations are automatically reported to `/api/v1/csp-report` and logged.
+CSP violations are automatically reported to `/v1/csp-report` and logged.
 
 View violations (for debugging):
 
@@ -119,7 +119,7 @@ CSP_REPORT_ONLY=true npm run start:dev
 ### 2. Test CSP Headers
 
 ```bash
-curl -I http://localhost:3000/api/v1/health
+curl -I http://localhost:3000/v1/health
 ```
 
 Expected headers:

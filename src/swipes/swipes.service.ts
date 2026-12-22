@@ -8,18 +8,11 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+import { MATCH_CREATED_EVENT, MatchCreatedEvent } from '../events/match.events';
 import { Match } from '../matches/entities/match.entity';
 import { User } from '../users/entities/user.entity';
 import { CreateSwipeDto } from './dto/create-swipe.dto';
 import { Swipe, SwipeDirection } from './entities/swipe.entity';
-
-export const MATCH_CREATED_EVENT = 'match.created';
-
-export interface MatchCreatedEvent {
-  matchId: string;
-  userIds: [string, string];
-  matchedAt: Date;
-}
 
 export interface SwipeResult {
   id: string;
@@ -113,13 +106,15 @@ export class SwipesService {
 
   /** The match is already stored, so a failing listener must not fail the request. */
   private emitMatchCreated(match: Match): void {
-    const event: MatchCreatedEvent = {
-      matchId: match.id,
-      userIds: [match.userAId, match.userBId],
-      matchedAt: match.matchedAt,
-    };
     try {
-      this.eventEmitter.emit(MATCH_CREATED_EVENT, event);
+      this.eventEmitter.emit(
+        MATCH_CREATED_EVENT,
+        new MatchCreatedEvent({
+          matchId: match.id,
+          userAId: match.userAId,
+          userBId: match.userBId,
+        }),
+      );
     } catch (error) {
       this.logger.warn(`Failed to emit '${MATCH_CREATED_EVENT}': ${(error as Error).message}`);
     }

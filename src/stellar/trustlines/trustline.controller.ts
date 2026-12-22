@@ -6,7 +6,7 @@ import { TrustlineStatusDto } from './dto/trustline-status.dto';
 import { CheckTrustlineDto, AutoCreateTrustlineDto } from './dto/check-trustline.dto';
 
 @ApiTags('Trustlines')
-@Controller('api/v1/trustlines')
+@Controller('trustlines')
 export class TrustlineController {
   constructor(private readonly trustlineService: TrustlineService) {}
 

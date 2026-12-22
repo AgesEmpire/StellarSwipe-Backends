@@ -55,7 +55,7 @@ Get your API key from the [Developer Dashboard](https://app.stellarswipe.com/dev
 ```typescript
 const client = new StellarSwipeClient({
   apiKey: 'your-api-key',
-  baseUrl: 'https://api.stellarswipe.com', // optional
+  baseUrl: 'https://api.stellarswipe.com/v1', // optional
   timeout: 30000, // optional, default 30s
   retryOptions: { // optional
     maxRetries: 3,
