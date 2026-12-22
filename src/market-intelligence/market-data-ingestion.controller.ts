@@ -13,7 +13,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
  * - Managing supported asset pairs
  */
 @ApiTags('market-intelligence')
-@Controller('api/v1/market-intelligence/ingestion')
+@Controller('market-intelligence/ingestion')
 export class MarketDataIngestionController {
   private readonly logger = new Logger(MarketDataIngestionController.name);
 

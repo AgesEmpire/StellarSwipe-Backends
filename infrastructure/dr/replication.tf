@@ -351,7 +351,7 @@ resource "aws_route53_health_check" "api_primary" {
   fqdn              = "api-primary.stellarswipe.internal"
   port              = 443
   type              = "HTTPS"
-  resource_path     = "/api/v1/health"
+  resource_path     = "/v1/health"
   failure_threshold = 3
   request_interval  = 10
   tags              = merge(local.common_tags, { Name = "api-primary-health" })
@@ -361,7 +361,7 @@ resource "aws_route53_health_check" "api_secondary" {
   fqdn              = "api-secondary.stellarswipe.internal"
   port              = 443
   type              = "HTTPS"
-  resource_path     = "/api/v1/health"
+  resource_path     = "/v1/health"
   failure_threshold = 3
   request_interval  = 10
   tags              = merge(local.common_tags, { Name = "api-secondary-health" })

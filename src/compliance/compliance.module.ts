@@ -76,7 +76,7 @@ export class ComplianceModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(GeoBlockMiddleware)
-      .exclude('health', 'health/(.*)')
+      .exclude('v1/health', 'v1/health/(.*)')
       .forRoutes('*');
   }
 }

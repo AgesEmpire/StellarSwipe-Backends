@@ -1,8 +1,9 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters';
 import { LOCAL_UPLOADS_DIR } from './storage/local-storage.provider';
@@ -420,8 +421,34 @@ async function bootstrap() {
   const maxJsonDepth = resolveMaxJsonDepth(configService);
   const corsOptions = resolveCorsOptions(configService);
 
+  // Serve every route under /v1. To introduce v2, annotate the new handlers with
+  // @Version('2') (see docs/API_VERSIONING.md); everything else stays on v1.
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+
   app.use(rejectAmbiguousHeaders);
   app.use(createJsonDepthGuard(maxJsonDepth));
+  // Security headers (CSP, HSTS, etc.) on all responses
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          // Swagger UI needs inline styles/scripts
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'https:'],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          upgradeInsecureRequests: [],
+        },
+      },
+      hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'no-referrer' },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
   app.enableCors(corsOptions);
 
   if (trustedProxies.length > 0) {

@@ -140,6 +140,9 @@ export class AuthController {
     @ApiResponse({ status: 401, description: 'Invalid, expired, revoked, or already-rotated refresh token' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60 })
     async refresh(@Body('refreshToken') refreshToken: string, @Req() req: Request) {
+        if (!refreshToken) {
+            throw new BadRequestException('refreshToken is required');
+        }
         return this.sessionManager.rotateRefreshToken(refreshToken, req);
     }
 
@@ -163,10 +166,32 @@ export class AuthController {
         return this.authService.getReferralStats(userId);
     }
 
+    @Get('sessions')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'List active sessions for the current user' })
+    @ApiResponse({ status: 200, description: 'Active sessions returned' })
+    async listSessions(@Req() req: Request) {
+        const userId: string | undefined = (req as any).user?.sub ?? (req as any).user?.userId;
+        return this.sessionManager.listSessions(userId);
+    }
+
+    @Delete('sessions/:sessionId')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Revoke a specific session' })
+    @ApiResponse({ status: 200, description: 'Session revoked' })
+    async revokeSession(@Param('sessionId') sessionId: string, @Req() req: Request) {
+        const userId: string | undefined = (req as any).user?.sub ?? (req as any).user?.userId;
+        return this.sessionManager.revokeSession(sessionId, userId);
+    }
+
     private async holdForUniformTiming(startedAt: number): Promise<void> {
         const elapsed = Date.now() - startedAt;
-        if (elapsed < RECOVERY_MIN_RESPONSE_MS) {
-            await new Promise((resolve) => setTimeout(resolve, RECOVERY_MIN_RESPONSE_MS - elapsed));
+        const remaining = RECOVERY_MIN_RESPONSE_MS - elapsed;
+        if (remaining > 0) {
+            await new Promise((resolve) => setTimeout(resolve, remaining));
         }
     }
 }

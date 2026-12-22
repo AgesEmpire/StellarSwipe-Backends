@@ -32,7 +32,7 @@ import { formatActionResponse } from './utils/payload-formatter';
 import { WebhookVerifierService } from '../webhooks/webhook-verifier.service';
 
 @ApiTags('automation')
-@Controller('api/v1/automation')
+@Controller('automation')
 export class AutomationController {
   constructor(
     private readonly zapier: ZapierService,

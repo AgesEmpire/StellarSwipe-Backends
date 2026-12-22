@@ -154,7 +154,7 @@ export class TwoFactorService {
   async initiateEnrollment(
     userId: string,
     userEmail: string,
-  ): Promise<{ qrCodeDataUrl: string; manualEntryKey: string }> {
+  ): Promise<{ qrCodeDataUrl: string; otpauthUrl: string; manualEntryKey: string }> {
     const existing = await this.twoFactorRepo.findOne({ where: { userId } });
     if (existing?.enabled) {
       throw new BadRequestException('2FA is already enabled for this account.');
@@ -188,6 +188,7 @@ export class TwoFactorService {
 
     return {
       qrCodeDataUrl,
+      otpauthUrl,
       manualEntryKey: secretObj.base32,
     };
   }

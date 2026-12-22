@@ -16,7 +16,7 @@ export function auth() {
 
   group('login', () => {
     const res = http.post(
-      `${BASE_URL}/api/v1/auth/login`,
+      `${BASE_URL}/v1/auth/login`,
       JSON.stringify({ email: TEST_EMAIL, password: TEST_PASS }),
       { headers },
     );
@@ -41,7 +41,7 @@ export function auth() {
   group('authenticated request', () => {
     if (!accessToken) return;
 
-    const res = http.get(`${BASE_URL}/api/v1/users/me`, {
+    const res = http.get(`${BASE_URL}/v1/users/me`, {
       headers: { ...headers, Authorization: `Bearer ${accessToken}` },
     });
 
@@ -56,7 +56,7 @@ export function auth() {
     if (!refreshToken) return;
 
     const res = http.post(
-      `${BASE_URL}/api/v1/auth/refresh`,
+      `${BASE_URL}/v1/auth/refresh`,
       JSON.stringify({ refreshToken }),
       { headers },
     );

@@ -35,12 +35,12 @@ export class StellarSwipeClient {
   constructor(config: StellarSwipeClientConfig | string) {
     if (typeof config === 'string') {
       this.apiKey = config;
-      this.baseUrl = 'https://api.stellarswipe.com';
+      this.baseUrl = 'https://api.stellarswipe.com/v1';
       this.timeout = 30000;
       this.retryOptions = {};
     } else {
       this.apiKey = config.apiKey;
-      this.baseUrl = config.baseUrl || 'https://api.stellarswipe.com';
+      this.baseUrl = config.baseUrl || 'https://api.stellarswipe.com/v1';
       this.timeout = config.timeout || 30000;
       this.retryOptions = config.retryOptions || {};
     }

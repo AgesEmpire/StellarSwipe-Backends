@@ -13,7 +13,7 @@ describe('Payout Flow (E2E)', () => {
 
     // Setup: Create provider with earnings
     const registerResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({
         walletAddress,
         username: 'provider_payout',
@@ -35,7 +35,7 @@ describe('Payout Flow (E2E)', () => {
 
     // Step 2: Check earnings
     const earningsResponse = await request(app.getHttpServer())
-      .get('/api/v1/provider-rewards/earnings')
+      .get('/v1/provider-rewards/earnings')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -44,7 +44,7 @@ describe('Payout Flow (E2E)', () => {
 
     // Step 3: Request payout
     const payoutResponse = await request(app.getHttpServer())
-      .post('/api/v1/provider-rewards/payout')
+      .post('/v1/provider-rewards/payout')
       .set('Authorization', `Bearer ${token}`)
       .send({
         amount: '100.00',
@@ -61,7 +61,7 @@ describe('Payout Flow (E2E)', () => {
 
     // Step 5: Check payout status
     const statusResponse = await request(app.getHttpServer())
-      .get(`/api/v1/provider-rewards/payout/${payoutId}`)
+      .get(`/v1/provider-rewards/payout/${payoutId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -69,7 +69,7 @@ describe('Payout Flow (E2E)', () => {
 
     // Step 6: Verify balance updated
     const updatedEarningsResponse = await request(app.getHttpServer())
-      .get('/api/v1/provider-rewards/earnings')
+      .get('/v1/provider-rewards/earnings')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -78,7 +78,7 @@ describe('Payout Flow (E2E)', () => {
 
   it('should reject payout with insufficient balance', async () => {
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/provider-rewards/payout')
+      .post('/v1/provider-rewards/payout')
       .set('Authorization', `Bearer ${token}`)
       .send({
         amount: '999999999.00',
@@ -91,7 +91,7 @@ describe('Payout Flow (E2E)', () => {
 
   it('should reject payout below minimum', async () => {
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/provider-rewards/payout')
+      .post('/v1/provider-rewards/payout')
       .set('Authorization', `Bearer ${token}`)
       .send({
         amount: '0.01',
@@ -105,7 +105,7 @@ describe('Payout Flow (E2E)', () => {
   it('should handle network failure during payout', async () => {
     // Simulate network failure by using invalid wallet
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/provider-rewards/payout')
+      .post('/v1/provider-rewards/payout')
       .set('Authorization', `Bearer ${token}`)
       .send({
         amount: '100.00',

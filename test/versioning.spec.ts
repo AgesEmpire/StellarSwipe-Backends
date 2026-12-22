@@ -68,7 +68,7 @@ describe('API Versioning (#889)', () => {
     });
 
     it('should set Deprecation header for v1 requests', () => {
-      const req: any = { path: '/api/v1/signals', headers: {} };
+      const req: any = { path: '/v1/signals', headers: {} };
       const res: any = { setHeader: jest.fn() };
       const next = jest.fn();
 
@@ -136,7 +136,7 @@ describe('API Versioning (#889)', () => {
       const ctx: any = {
         switchToHttp: () => ({
           getResponse: () => ({ setHeader }),
-          getRequest: () => ({ method: 'GET', originalUrl: '/api/v1/test', user: null, ip: '127.0.0.1' }),
+          getRequest: () => ({ method: 'GET', originalUrl: '/v1/test', user: null, ip: '127.0.0.1' }),
         }),
         getHandler: () => ({}),
         getClass: () => ({}),
