@@ -25,6 +25,7 @@ import { SessionFingerprintService } from './session/session-fingerprint.service
 import { EmailService } from '../email/email.service';
 import { PasswordHasherService } from './password/password-hasher.service';
 import { User } from '../users/entities/user.entity';
+import { TwoFactorService } from './two-factor/two-factor.service';
 import { UserProfileDto } from '../users/dto/user-profile.dto';
 import { Request } from 'express';
 import { randomBytes } from 'crypto';
@@ -63,6 +64,7 @@ export class AuthService {
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
     private walletChallenges: WalletChallengeService,
     @Optional() passwordHasher?: PasswordHasherService,
+    @Optional() private twoFactorService?: TwoFactorService,
   ) {
     this.passwordHasher = passwordHasher ?? new PasswordHasherService();
   }
@@ -119,6 +121,11 @@ export class AuthService {
       throw new UnauthorizedException('Signature verification failed');
     }
 
+    // 2b. Require a valid TOTP/backup code when 2FA is enabled. Done before the
+    // challenge is consumed so the client can retry with the code.
+    const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
+    await this.assertSecondFactor(user.id, dto, req);
+
     // 3. Atomically mark the challenge used. Expiry is enforced here, and only
     // one concurrent verification can succeed (prevents replay).
     try {
@@ -129,9 +136,6 @@ export class AuthService {
 
     // Successful verification: clear any accumulated failed-attempt count
     await this.resetFailedAttempts(publicKey);
-
-    // 4. Find or create user
-    const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
 
     // 5. Issue secure token pair with session tracking
     const tokens = await this.sessionManager.issueTokens(user.id, publicKey, {
@@ -200,6 +204,8 @@ export class AuthService {
       throw error;
     }
 
+    await this.assertSecondFactor(user.id, dto, req);
+
     const tokens = await this.sessionManager.issueTokens(
       user.id,
       user.walletAddress || user.id,
@@ -223,9 +229,82 @@ export class AuthService {
   }
 
   /**
+   * Issues a token pair for a user authenticated by an external OAuth provider
+   * (e.g. Google). 2FA, when enabled, must still be completed separately.
+   */
+  async loginWithOAuth(
+    user: User,
+    provider: string,
+    req?: Request,
+  ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
+    const tokens = await this.sessionManager.issueTokens(
+      user.id,
+      user.walletAddress || user.id,
+      {
+        ip: req?.ip,
+        userAgent: req?.headers?.['user-agent'],
+        method: provider,
+        email: user.email,
+      },
+    );
+    if (req) await this.authAuditService.logLogin(user.id, req);
+    return tokens;
+  }
+
+  /**
+   * Throws unless the user either has no 2FA or supplied a valid TOTP/backup code.
+   */
+  private async assertSecondFactor(
+    userId: string,
+    codes: { totpCode?: string; backupCode?: string },
+    req?: Request,
+  ): Promise<void> {
+    if (!this.twoFactorService || !(await this.twoFactorService.isEnabled(userId))) {
+      return;
+    }
+    if (!codes.totpCode && !codes.backupCode) {
+      throw new UnauthorizedException({
+        message: 'Two-factor authentication code required',
+        twoFactorRequired: true,
+      });
+    }
+    try {
+      await this.twoFactorService.verify(userId, {
+        token: codes.totpCode,
+        backupCode: codes.backupCode,
+      });
+    } catch (error) {
+      if (req) await this.authAuditService.logLoginFailed(req, 'Invalid 2FA code');
+      throw error;
+    }
+  }
+
+  /**
+   * Verifies an email/password pair. On success, a hash produced with a lower
+   * cost than the configured PASSWORD_HASH_ROUNDS is transparently upgraded;
+   * the upgrade is compare-and-set so it never clobbers a concurrent reset.
+   * Unknown emails and wrong passwords raise the same error.
+   *
    * Exchanges a valid refresh token for a fresh access/refresh token pair.
    * The presented refresh token is invalidated on use (rotation) so it cannot
    * be replayed; a reused token is rejected.
+   */
+  async refresh(
+    refreshToken: string,
+    req?: Request,
+  ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
+    if (!refreshToken) {
+      throw new UnauthorizedException('Refresh token is required');
+    }
+
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    if (payload?.type !== 'refresh' ||
    */
   async refresh(
     refreshToken: string,
