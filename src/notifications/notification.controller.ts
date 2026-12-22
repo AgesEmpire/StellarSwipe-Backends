@@ -1,10 +1,8 @@
 import {
   Body,
   Controller,
-  DefaultValuePipe,
   Get,
   Param,
-  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -14,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CursorPaginationDto } from '../common/pagination';
 import { NotificationService } from './notification.service';
 import { NotificationRetryService, RetryNotificationResult } from './notification-retry.service';
 import { SendNotificationDto } from './dto/send-notification.dto';
@@ -30,13 +29,16 @@ export class NotificationController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get unread notifications for the current user' })
+  @ApiOperation({
+    summary:
+      'Get unread notifications for the current user, newest first (cursor-paginated)',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid pagination parameters' })
   async getNotifications(
     @Request() req: any,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @Query() query: CursorPaginationDto,
   ) {
-    return this.notificationService.findUnreadForUser(req.user.id, page, limit);
+    return this.notificationService.findUnreadForUser(req.user.id, query);
   }
 
   @Post('send')

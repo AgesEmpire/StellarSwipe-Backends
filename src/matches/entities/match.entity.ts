@@ -56,6 +56,11 @@ export class Match {
   @JoinColumn({ name: 'user_b_id' })
   userB?: User;
 
-  @CreateDateColumn({ name: 'matched_at', type: 'timestamp with time zone' })
+  /** Millisecond precision so pagination cursors (JS dates) match it exactly. */
+  @CreateDateColumn({
+    name: 'matched_at',
+    type: 'timestamp with time zone',
+    precision: 3,
+  })
   matchedAt!: Date;
 }

@@ -24,6 +24,8 @@ export class CursorPaginationDto {
 
 export interface CursorPageMeta {
   limit: number;
+  /** Whether `nextCursor` leads to another page; same as `hasNextPage`. */
+  hasMore: boolean;
   hasNextPage: boolean;
   hasPrevPage: boolean;
   nextCursor: string | null;

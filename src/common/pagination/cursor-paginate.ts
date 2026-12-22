@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import {
   CursorPage,
@@ -34,7 +36,16 @@ export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
 
   if (dto.cursor) {
     const { v, id } = decodeCursor(dto.cursor);
-    const value = sortField.toLowerCase().endsWith('at') ? new Date(v) : v;
+    const isDate = sortField.toLowerCase().endsWith('at');
+    const value = isDate ? new Date(v) : v;
+    // Cursors are client-supplied; reject values the database could not compare.
+    if (
+      !isUUID(id) ||
+      (isDate && Number.isNaN((value as Date).getTime())) ||
+      (sortField === 'id' && !isUUID(v))
+    ) {
+      throw new BadRequestException('Invalid pagination cursor');
+    }
     qb.andWhere(`(${col}, ${idCol}) ${cmp} (:cursorValue, :cursorId)`, {
       cursorValue: value,
       cursorId: id,
@@ -61,6 +72,7 @@ export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
     data,
     meta: {
       limit,
+      hasMore: hasNextPage,
       hasNextPage,
       hasPrevPage,
       nextCursor: hasNextPage ? toCursor(data[data.length - 1]) : null,

@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER } from '../correlation/correlation-id.store';
+import { REQUEST_ID_HEADER } from '../correlation/request-id';
 import { ErrorCode } from '../error-classification/error-codes.enum';
 import { ErrorResponseDto } from '../dto/error-response.dto';
 import { TRACE_ID_HEADER } from '../../tracing/tracing.service';
@@ -46,7 +46,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const errorCode = this.extractErrorCode(body, statusCode);
     const error = this.statusToErrorName(statusCode);
     const details = this.extractDetails(body);
-    const requestId = (req.headers[CORRELATION_ID_HEADER] as string | undefined) ?? undefined;
+    const requestId =
+      (req.headers[REQUEST_ID_HEADER] as string | undefined) ?? undefined;
     const traceId = (req.headers[TRACE_ID_HEADER] as string | undefined) ?? undefined;
 
     const payload: ErrorPayload = {

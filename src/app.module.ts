@@ -49,8 +49,6 @@ import { RequestContextModule } from './common/request-context/request-context.m
 import { RequestContextMiddleware } from './common/request-context/request-context.middleware';
 import { TenantContextGuard } from './common/request-context/tenant-context.guard';
 
-import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
-import { RequestIdInterceptor } from './common/interceptors/request-id.interceptor';
 import { QueryPerformanceInterceptor } from './common/interceptors/query-performance.interceptor';
 
 import { AuthModule } from './auth/auth.module';
@@ -451,10 +449,6 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
     DatabaseTimestampSettingsCheck,
     {
       provide: APP_INTERCEPTOR,
-      useClass: RequestIdInterceptor,
-    },
-    {
-      provide: APP_INTERCEPTOR,
       useClass: QueryPerformanceInterceptor,
     },
     {
@@ -466,7 +460,7 @@ class DatabaseTimestampSettingsCheck implements OnApplicationBootstrap {
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(RequestIdMiddleware, RequestContextMiddleware)
+      .apply(RequestContextMiddleware)
       .forRoutes({ path: '*', method: RequestMethod.ALL });
   }
 }

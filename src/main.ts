@@ -1,11 +1,24 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import {
+  ALLOWED_HEADERS,
+  ALLOWED_METHODS,
+  EXPOSED_HEADERS,
+} from './common/cors/cors.helper';
 import { HttpExceptionFilter } from './common/filters';
+import {
+  exitOnFatalError,
+  installFatalErrorHandlers,
+  LoggerService,
+  setFatalErrorLogger,
+} from './common/logger';
+import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { LOCAL_UPLOADS_DIR } from './storage/local-storage.provider';
 import { AVATAR_KEY_PREFIX } from './users/avatar/avatar.service';
 import { setupSwagger } from './config/swagger.config';
@@ -77,9 +90,7 @@ function isValidOriginPattern(origin: string): boolean {
   }
 }
 
-function resolveCorsOptions(
-  configService: ConfigService,
-): { origin: string[] | boolean; credentials: boolean } {
+function resolveCorsOptions(configService: ConfigService): CorsOptions {
   const credentials =
     String(configService.get<string | boolean>('CORS_CREDENTIALS') ?? '').toLowerCase() === 'true';
   const origins = parseAllowedOrigins(configService.get<string>('CORS_ORIGINS'));
@@ -90,7 +101,16 @@ function resolveCorsOptions(
     }
   }
 
-  if (credentials && origins.includes('*')) {
+  const allowsAnyOrigin = origins.includes('*');
+  if (
+    allowsAnyOrigin &&
+    PRODUCTION_ENVIRONMENTS.includes(
+      configService.get<string>('NODE_ENV') ?? '',
+    )
+  ) {
+    throw new Error('CORS wildcard origin is not allowed in production');
+  }
+  if (allowsAnyOrigin && credentials) {
     throw new Error('CORS wildcard origin cannot be combined with credentials');
   }
 
@@ -98,7 +118,13 @@ function resolveCorsOptions(
     return { origin: false, credentials };
   }
 
-  return { origin: origins, credentials };
+  return {
+    origin: allowsAnyOrigin ? '*' : origins,
+    credentials,
+    methods: ALLOWED_METHODS,
+    allowedHeaders: ALLOWED_HEADERS,
+    exposedHeaders: EXPOSED_HEADERS,
+  };
 }
 
 function resolveMaxJsonDepth(configService: ConfigService): number {
@@ -411,7 +437,16 @@ function expandIpv6(address: string): number[] | null {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  installFatalErrorHandlers();
+
+  // Startup logs are held back until the Winston logger can write them.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
+  const logger = app.get(LoggerService);
+  app.useLogger(logger);
+  setFatalErrorLogger(logger);
+
   const configService = app.get(ConfigService);
 
   validateStellarNetworkConfig(configService);
@@ -421,6 +456,7 @@ async function bootstrap() {
   const maxJsonDepth = resolveMaxJsonDepth(configService);
   const corsOptions = resolveCorsOptions(configService);
 
+  app.use(requestIdMiddleware);
   // Serve every route under /v1. To introduce v2, annotate the new handlers with
   // @Version('2') (see docs/API_VERSIONING.md); everything else stays on v1.
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
@@ -482,4 +518,6 @@ async function bootstrap() {
   await app.listen(Number(configService.get<number>('PORT') ?? 3000));
 }
 
-bootstrap();
+bootstrap().catch((error) =>
+  exitOnFatalError('Application failed to start', error),
+);
