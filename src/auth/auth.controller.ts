@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Get, Delete, Param, Body, HttpCode, HttpStatus, Req, UseGuards, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -53,8 +53,8 @@ export class AuthController {
     @ApiResponse({ status: 409, description: 'Email or username is already in use' })
     @ApiResponse({ status: 429, description: 'Too many registration attempts — see Retry-After header' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 5, window: 60, keyBy: ['email'], accountLimit: 3, accountWindow: 300 })
-    async register(@Body() dto: RegisterDto): Promise<UserProfileDto> {
-        return this.authService.register(dto);
+    async register(@Body() dto: RegisterDto, @Query('ref') ref?: string): Promise<UserProfileDto> {
+        return this.authService.register(dto, ref);
     }
 
     @Post('login')
@@ -154,6 +154,16 @@ export class AuthController {
         const sessionId: string | undefined = (req as any).user?.sessionId;
         if (sessionId) await this.sessionManager.deleteSession(sessionId);
         return { message: 'Logged out successfully' };
+    }
+
+    @Get('me/referrals')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Get referral statistics for the current user' })
+    @ApiResponse({ status: 200, description: 'Total referrals and list of referred users' })
+    async getMyReferrals(@Req() req: Request) {
+        const userId: string = (req as any).user?.id;
+        return this.authService.getReferralStats(userId);
     }
 
     @Get('sessions')

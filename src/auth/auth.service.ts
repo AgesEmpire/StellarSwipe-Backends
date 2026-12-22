@@ -160,14 +160,22 @@ export class AuthService {
   /**
    * Creates an email/password account. A duplicate email is rejected with a
    * 409 by the users service; the password is only ever stored hashed.
+   *
+   * When a valid `ref` code is supplied, the new account is recorded as a
+   * referral of the code's owner (#1757).
    */
-  async register(dto: RegisterDto): Promise<UserProfileDto> {
+  async register(dto: RegisterDto, ref?: string): Promise<UserProfileDto> {
     const user = await this.usersService.createUser({
       email: dto.email,
       displayName: dto.name,
       username: dto.username ?? `user_${randomBytes(8).toString('hex')}`,
       passwordHash: await this.passwordHasher.hash(dto.password),
+      referralCode: await this.generateUniqueReferralCode(),
     });
+
+    if (ref) {
+      await this.recordReferral(ref, user);
+    }
 
     try {
       await this.emailService.sendEmail({
@@ -187,6 +195,44 @@ export class AuthService {
     }
 
     return UserProfileDto.from(user);
+  }
+
+  /**
+   * Generates a referral code that is not already taken by another user.
+   * Retries a bounded number of times before giving up.
+   */
+  private async generateUniqueReferralCode(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = randomBytes(6).toString('hex').toUpperCase();
+      const existing = await this.usersService.findByReferralCode?.(code);
+      if (!existing) {
+        return code;
+      }
+    }
+    // Fall back to a longer code to make collisions vanishingly unlikely.
+    return randomBytes(12).toString('hex').toUpperCase();
+  }
+
+  /**
+   * Records a referral row when `ref` matches an existing user's referral
+   * code. Invalid codes are ignored so registration still succeeds.
+   */
+  private async recordReferral(ref: string, referredUser: User): Promise<void> {
+    const referrer = await this.usersService.findByReferralCode?.(ref);
+    if (!referrer || referrer.id === referredUser.id) {
+      return;
+    }
+
+    try {
+      await this.usersService.createReferral?.({
+        referrerId: referrer.id,
+        referredUserId: referredUser.id,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to record referral for code ${ref}: ${(error as Error).message}`,
+      );
+    }
   }
 
   /** Exchanges an email/password pair for a signed JWT and refresh token. */
@@ -225,8 +271,7 @@ export class AuthService {
       acceptLanguage: req?.headers?.['accept-language'] as string | undefined,
     });
 
-    return tokens;
-  }
+   
 
   /**
    * Issues a token pair for a user authenticated by an external OAuth provider
@@ -280,31 +325,9 @@ export class AuthService {
   }
 
   /**
-   * Verifies an email/password pair. On success, a hash produced with a lower
-   * cost than the configured PASSWORD_HASH_ROUNDS is transparently upgraded;
-   * the upgrade is compare-and-set so it never clobbers a concurrent reset.
-   * Unknown emails and wrong passwords raise the same error.
-   *
    * Exchanges a valid refresh token for a fresh access/refresh token pair.
    * The presented refresh token is invalidated on use (rotation) so it cannot
    * be replayed; a reused token is rejected.
-   */
-  async refresh(
-    refreshToken: string,
-    req?: Request,
-  ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-    if (!refreshToken) {
-      throw new UnauthorizedException('Refresh token is required');
-    }
-
-    let payload: JwtPayload;
-    try {
-      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken);
-    } catch {
-      throw new UnauthorizedException('Invalid or expired refresh token');
-    }
-
-    if (payload?.type !== 'refresh' ||
    */
   async refresh(
     refreshToken: string,
