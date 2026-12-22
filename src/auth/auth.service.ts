@@ -137,6 +137,13 @@ export class AuthService {
     // Successful verification: clear any accumulated failed-attempt count
     await this.resetFailedAttempts(publicKey);
 
+    // 4. Find or create user
+    const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
+
+    // 4b. Derive an approximate location from the request IP when the user has
+    // not set a manual location yet (#1759).
+    await this.applyIpLocationFallback(user, req);
+
     // 5. Issue secure token pair with session tracking
     const tokens = await this.sessionManager.issueTokens(user.id, publicKey, {
       ip: req?.ip,
@@ -252,6 +259,10 @@ export class AuthService {
 
     await this.assertSecondFactor(user.id, dto, req);
 
+    // Derive an approximate location from the request IP when the user has not
+    // set a manual location yet (#1759).
+    await this.applyIpLocationFallback(user, req);
+
     const tokens = await this.sessionManager.issueTokens(
       user.id,
       user.walletAddress || user.id,
@@ -294,6 +305,109 @@ export class AuthService {
     );
     if (req) await this.authAuditService.logLogin(user.id, req);
     return tokens;
+  }
+
+  /**
+   * Resolves an approximate location from the request IP and stores it on the
+   * user with `locationSource: 'ip'`. Skipped when the user already has a
+   * manual location, so manual updates always take precedence (#1759).
+   */
+  private async applyIpLocationFallback(
+    user: User,
+    req?: Request,
+  ): Promise<void> {
+    if (!req?.ip) return;
+    if (user.locationSource === 'manual') return;
+
+    try {
+      const location = await this.resolveIpLocation(req.ip);
+      if (!location) return;
+
+      await this.usersService.updateLocation(user.id, {
+        ...location,
+        locationSource: 'ip',
+      });
+    } catch (error) {
+      // Geolocation is best-effort; never block a login on lookup failure.
+      this.logger.warn(
+        `IP geolocation fallback failed for user ${user.id}: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Performs the IP -> approximate location lookup. Uses the configured
+   * geolocation provider when available and returns null when the IP cannot
+   * be resolved (e.g. private/loopback addresses).
+   */
+  private async resolveIpLocation(
+    ip: string,
+  ): Promise<{ latitude: number; longitude: number; country?: string; city?: string } | null> {
+    const normalized = ip.replace(/^::ffff:/, '');
+    if (
+      normalized === '127.0.0.1' ||
+      normalized === '::1' ||
+      normalized.startsWith('10.') ||
+      normalized.startsWith('192.168.') ||
+      normalized.startsWith('172.16.')
+    ) {
+      return null;
+    }
+
+    const endpoint = process.env.IP_GEOLOCATION_ENDPOINT;
+    if (!endpoint) return null;
+
+    const response = await fetch(`${endpoint}${encodeURIComponent(normalized)}`);
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      latitude?: number;
+      longitude?: number;
+      country?: string;
+      city?: string;
+    };
+
+    if (typeof data.latitude !== 'number' || typeof data.longitude !== 'number') {
+      return null;
+    }
+
+    return {
+      latitude: data.latitude,
+      longitude: data.longitude,
+      country: data.country,
+      city: data.city,
+    };
+  }
+
+  /**
+   * Updates the user's location from a manual input, overriding any
+   * IP-derived location and marking the source as `manual` (#1759).
+   */
+  async updateManualLocation(
+    userId: string,
+    location: { latitude: number; longitude: number; country?: string; city?: string },
+  ): Promise<void> {
+    await this.usersService.updateLocation(userId, {
+      ...location,
+      locationSource: 'manual',
+    });
+  }
+
+  /**
+   * Returns the location to use for discovery filtering: the manual location
+   * when set, otherwise the IP-derived fallback (#1759).
+   */
+  async getDiscoveryLocation(
+    userId: string,
+  ): Promise<{ latitude: number; longitude: number; locationSource: 'manual' | 'ip' } | null> {
+    const user = await this.usersService.findById(userId);
+    if (!user || user.latitude == null || user.longitude == null) return null;
+
+    return {
+      latitude: user.latitude,
+      longitude: user.longitude,
+      locationSource: user.locationSource === 'manual' ? 'manual' : 'ip',
+    };
   }
 
   /**

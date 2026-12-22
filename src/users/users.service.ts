@@ -12,10 +12,14 @@ import { UserPreference } from './entities/user-preference.entity';
 import { Session } from './entities/session.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdatePreferenceDto } from './dto/update-preference.dto';
+import { UpdateLocationDto } from './dto/update-location.dto';
+import { IpGeolocationService } from './ip-geolocation.service';
 import { restoreOrThrow } from '../common/services/soft-delete.helper';
 import { EncryptedColumnTransformer } from '../security/encrypted-column.transformer';
 import { normalizeEmailForLookup } from './normalize-email';
 import { CacheInvalidationService } from '../cache/cache-invalidation.service';
+
+export type LocationSource = 'manual' | 'ip';
 
 /**
  * Fields a user is allowed to change on their own profile. Anything not
@@ -81,6 +85,7 @@ export class UsersService {
         private readonly sessionRepository: Repository<Session>,
         private readonly cacheInvalidation: CacheInvalidationService,
         private readonly eventEmitter: EventEmitter2,
+        private readonly ipGeolocationService: IpGeolocationService,
     ) { }
 
     /**
@@ -449,5 +454,77 @@ export class UsersService {
             { token },
             { lastActivityAt: new Date() },
         );
+    }
+
+    /**
+     * Called after successful authentication. If the user has no manual
+     * location set, attempt to derive an approximate location from their IP.
+     */
+    async handleLogin(userId: string, ipAddress?: string): Promise<User | null> {
+        const user = await this.findByIdForSecurityEvent(userId);
+        if (!user) {
+            return null;
+        }
+
+        if (user.locationSource === 'manual' || user.location) {
+            return user;
+        }
+
+        if (!ipAddress) {
+            return user;
+        }
+
+        try {
+            const geo = await this.ipGeolocationService.lookup(ipAddress);
+            if (!geo) {
+                return user;
+            }
+
+            user.location = geo;
+            user.locationSource = 'ip';
+            return this.userRepository.save(user);
+        } catch (error) {
+            this.logger.warn(
+                `IP geolocation failed for user ${userId}: ${(error as Error).message}`,
+            );
+            return user;
+        }
+    }
+
+    /**
+     * Manual location updates always override any IP-derived location.
+     */
+    async updateLocation(
+        userId: string,
+        dto: UpdateLocationDto,
+    ): Promise<User | null> {
+        const user = await this.findByIdForSecurityEvent(userId);
+        if (!user) {
+            return null;
+        }
+
+        user.location = {
+            latitude: dto.latitude,
+            longitude: dto.longitude,
+            city: dto.city,
+            country: dto.country,
+        };
+        user.locationSource = 'manual';
+
+        return this.userRepository.save(user);
+    }
+
+    /**
+     * Resolve the location used for discovery filtering, preferring a manual
+     * location and falling back to the IP-derived location.
+     */
+    resolveDiscoveryLocation(user: User): User['location'] | null {
+        if (!user) {
+            return null;
+        }
+        if (user.locationSource === 'manual' && user.location) {
+            return user.location;
+        }
+        return user.location ?? null;
     }
 }
