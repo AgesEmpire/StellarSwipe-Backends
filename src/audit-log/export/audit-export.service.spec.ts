@@ -35,6 +35,6 @@ describe('AuditExportService', () => {
 
   it('should generate download link', () => {
     const link = service.getDownloadLink('123');
-    expect(link).toEqual('/api/v1/audit/export/download/123');
+    expect(link).toEqual('/v1/audit/export/download/123');
   });
 });

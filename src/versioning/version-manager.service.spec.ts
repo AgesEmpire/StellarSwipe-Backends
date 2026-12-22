@@ -1,13 +1,21 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { VersionManagerService } from './version-manager.service';
+import { VERSION_CONFIG, VersionManagerService } from './version-manager.service';
 import { VersionStatus } from './interfaces/version-config.interface';
+
+const config = {
+  defaultVersion: '1',
+  versions: {
+    '1': { status: VersionStatus.DEPRECATED, sunsetDate: '2099-12-31', successorVersion: '2' },
+    '2': { status: VersionStatus.SUPPORTED, description: 'Current stable version.' },
+  },
+};
 
 describe('VersionManagerService', () => {
   let service: VersionManagerService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [VersionManagerService],
+      providers: [VersionManagerService, { provide: VERSION_CONFIG, useValue: config }],
     }).compile();
 
     service = module.get<VersionManagerService>(VersionManagerService);
@@ -50,7 +58,7 @@ describe('VersionManagerService', () => {
       const meta = service.getVersionMetadata('1');
       expect(meta).toBeDefined();
       expect(meta?.status).toBe(VersionStatus.DEPRECATED);
-      expect(meta?.sunsetDate).toBe('2025-12-31');
+      expect(meta?.sunsetDate).toBe('2099-12-31');
       expect(meta?.successorVersion).toBe('2');
     });
 

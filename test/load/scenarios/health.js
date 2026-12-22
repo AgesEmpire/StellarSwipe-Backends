@@ -8,7 +8,7 @@ const BASE_URL = __ENV.BASE_URL || 'http://localhost:3000';
  * under sustained request load.
  */
 export function health() {
-  const res = http.get(`${BASE_URL}/api/v1/health/healthz`);
+  const res = http.get(`${BASE_URL}/v1/health/healthz`);
 
   check(res, {
     'health status is 200': (r) => r.status === 200,

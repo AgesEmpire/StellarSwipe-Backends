@@ -1,6 +1,9 @@
 import {
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Query,
@@ -32,6 +35,17 @@ export class MatchesController {
     @Query() query: CursorPaginationDto,
   ): Promise<CursorPage<MatchResponseDto>> {
     return this.matchesService.findAll(req.user.id, query);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Unmatch: archive the match and notify both users' })
+  unmatch(
+    @Request() req: { user: { id: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.matchesService.unmatch(id, req.user.id);
+  }
   }
 
   @Get(':id')

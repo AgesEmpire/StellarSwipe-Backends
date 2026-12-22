@@ -14,7 +14,7 @@ describe('Copy Trading Flow (E2E)', () => {
 
     // Setup: Create user and get token
     const registerResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({
         walletAddress,
         username: 'trader',
@@ -36,7 +36,7 @@ describe('Copy Trading Flow (E2E)', () => {
 
     // Step 2: View signal feed
     const feedResponse = await request(app.getHttpServer())
-      .get('/api/v1/signals')
+      .get('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -47,7 +47,7 @@ describe('Copy Trading Flow (E2E)', () => {
     // Step 3: Execute trade on first signal
     const signal = signals[0];
     const tradeResponse = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({
         signalId: signal.id,
@@ -65,7 +65,7 @@ describe('Copy Trading Flow (E2E)', () => {
 
     // Step 5: Check trade status
     const tradeStatusResponse = await request(app.getHttpServer())
-      .get(`/api/v1/trades/${tradeId}`)
+      .get(`/v1/trades/${tradeId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -73,7 +73,7 @@ describe('Copy Trading Flow (E2E)', () => {
 
     // Step 6: Verify portfolio
     const portfolioResponse = await request(app.getHttpServer())
-      .get('/api/v1/portfolio')
+      .get('/v1/portfolio')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -82,7 +82,7 @@ describe('Copy Trading Flow (E2E)', () => {
 
   it('should handle trade execution failure', async () => {
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({
         signalId: 'invalid-signal-id',
@@ -95,13 +95,13 @@ describe('Copy Trading Flow (E2E)', () => {
 
   it('should handle insufficient balance', async () => {
     const signals = await request(app.getHttpServer())
-      .get('/api/v1/signals')
+      .get('/v1/signals')
       .set('Authorization', `Bearer ${token}`);
 
     const signal = signals.body[0];
 
     const failResponse = await request(app.getHttpServer())
-      .post('/api/v1/trades')
+      .post('/v1/trades')
       .set('Authorization', `Bearer ${token}`)
       .send({
         signalId: signal.id,

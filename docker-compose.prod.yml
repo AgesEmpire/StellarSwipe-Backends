@@ -37,7 +37,7 @@ services:
           memory: 512M
 
   postgres:
-    image: postgres:15-alpine
+    image: postgis/postgis:15-3.4-alpine
     container_name: stellarswipe-postgres
     restart: unless-stopped
     environment:

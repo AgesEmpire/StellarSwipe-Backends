@@ -42,7 +42,7 @@ export function initTracing(): void {
     httpModule?.HttpInstrumentation
       ? new httpModule.HttpInstrumentation({
           // Never record headers/bodies; strip query strings that may carry tokens.
-          ignoreIncomingRequestHook: (req: any) => /^\/health/.test(req.url ?? ''),
+          ignoreIncomingRequestHook: (req: any) => /^\/v\d+\/health/.test(req.url ?? ''),
           requestHook: (span: any, req: any) => {
             const url = req?.url ?? req?.path;
             if (typeof url === 'string') span.setAttribute('http.target', url.split('?')[0]);

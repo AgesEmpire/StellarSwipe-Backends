@@ -173,7 +173,7 @@ export class ExportsService {
 
     const token = crypto.randomBytes(32).toString('hex');
     const urlExpiresAt = new Date(Date.now() + URL_TTL_MS);
-    const downloadUrl = `/api/v1/exports/${exportId}/download?token=${token}`;
+    const downloadUrl = `/v1/exports/${exportId}/download?token=${token}`;
 
     await this.exportRepo.update(exportId, {
       status: ExportStatus.COMPLETED,

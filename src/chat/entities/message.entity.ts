@@ -34,6 +34,19 @@ export class Message {
   content!: string;
 
   /** Millisecond precision so pagination cursors (JS dates) match it exactly. */
-  @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone', precision: 3 })
+  @CreateDateColumn({
+    name: 'created_at',
+    type: 'timestamp with time zone',
+    precision: 3,
+  })
   createdAt!: Date;
+
+  /** When the recipient first opened the conversation with this message in it. */
+  @Column({
+    name: 'read_at',
+    type: 'timestamp with time zone',
+    precision: 3,
+    nullable: true,
+  })
+  readAt!: Date | null;
 }

@@ -14,14 +14,17 @@ import { SocketManagerService } from './services/socket-manager.service';
 import { RoomSubscriptionDto, SocketRoom } from './dto/socket-event.dto';
 import { WsJwtGuard } from './guards/ws-jwt.guard';
 
-@UseGuards(WsJwtGuard)
-@WebSocketGateway({
+/** Shared by every gateway on the default socket server. */
+export const WS_GATEWAY_OPTIONS = {
   cors: {
     origin: '*',
   },
   pingInterval: 30000,
   pingTimeout: 10000,
-})
+};
+
+@UseGuards(WsJwtGuard)
+@WebSocketGateway(WS_GATEWAY_OPTIONS)
 export class WebsocketGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {

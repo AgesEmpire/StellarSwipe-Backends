@@ -4,8 +4,12 @@ export enum SocketEvent {
   PORTFOLIO_CHANGED = 'portfolio:changed',
   NEW_SIGNAL = 'signal:new',
   CONTEST_LEADERBOARD_UPDATED = 'contest:leaderboard:updated',
+  MATCH_UNMATCHED = 'match:unmatched',
   NOTIFICATION = 'notification:new',
   CHAT_MESSAGE = 'chat:message',
+  CHAT_READ = 'chat:read',
+  TYPING_START = 'typing:start',
+  TYPING_STOP = 'typing:stop',
 }
 
 export enum SocketRoom {

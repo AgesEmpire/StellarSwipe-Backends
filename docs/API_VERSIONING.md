@@ -2,39 +2,33 @@
 
 ## Overview
 
-StellarSwipe API uses **URI-based versioning** as the primary strategy, with optional header-based fallback. NestJS `VersioningType.URI` is enabled globally in `main.ts`.
+StellarSwipe API uses **URI-based versioning** as the only routing strategy. NestJS `VersioningType.URI` is enabled globally in `main.ts`.
 
 ## Version Detection
 
 ### URI-based (Recommended)
 ```
-GET /api/v1/signals
-GET /api/v2/signals
+GET /v1/signals
+GET /v2/signals   # once a v2 handler exists
 ```
 
-### Header-based (fallback)
-```
-GET /api/signals
-api-version: 2
-```
-
-When both are present, the URI version takes precedence.
+Every route is served under `/v1` by default (`defaultVersion: '1'`). Requests without a
+version, or with an unknown one, return 404. The Swagger UI itself stays at `/api/docs`.
 
 ## Version Negotiation Headers
 
 `VersionResolverMiddleware` sets these on **every** response, not just deprecated ones, so clients can negotiate/introspect without consulting this document:
 
 ```
-X-API-Version: 2
-X-API-Supported-Versions: 1, 2
+X-API-Version: 1
+X-API-Supported-Versions: 1
 ```
 
 ## Current Versions
 
 | Version | Status     | Sunset Date | Notes                        |
 |---------|------------|-------------|------------------------------|
-| v1      | Deprecated | 2025-12-31  | Migrate to v2                |
-| v2      | Supported  | —           | Current stable version       |
+| v1      | Supported  | —           | Current stable version       |
 
 ## Deprecation Notices
 
@@ -45,7 +39,7 @@ X-API-Supported-Versions: 1, 2
 ```
 Deprecation: true
 Sunset: 2025-12-31
-Link: </api/v2>; rel="successor-version"
+Link: </v2>; rel="successor-version"
 ```
 
 ### Endpoint-level (opt-in)
@@ -64,7 +58,7 @@ Response headers emitted:
 ```
 Deprecation: true
 Sunset: 2025-12-31
-Link: </api/v2>; rel="successor-version"
+Link: </v2>; rel="successor-version"
 X-Deprecation-Notice: This endpoint is deprecated. Use /new-endpoint instead. Sunset date: 2025-12-31. Please migrate to v2.
 ```
 
@@ -122,17 +116,20 @@ through two mechanisms instead of response headers (GraphQL has no per-field hea
 
 1. Add the version entry to `VersionManagerService.config.versions`:
    ```typescript
-   '3': { status: VersionStatus.SUPPORTED, description: 'Next generation API.' }
+   '2': { status: VersionStatus.SUPPORTED, description: 'Next generation API.' }
    ```
-2. Update the predecessor entry with `successorVersion: '3'`.
-3. Update this document.
+2. Annotate the new handlers with `@Version('2')`, or a controller with
+   `@Controller({ path: 'signals', version: '2' })`. Use `version: ['1', '2']` for
+   controllers that are unchanged between versions. Everything else stays on v1.
+3. Once v1 should be phased out, mark it `DEPRECATED` with a `sunsetDate` and
+   `successorVersion: '2'`. It returns 410 Gone after the sunset date.
+4. Update this document.
 
 ## Migration Guide
 
-### v1 → v2
-- Replace `/api/v1/` with `/api/v2/` in all request URLs.
-- Review response schema changes for affected endpoints.
-- Complete migration before **2025-12-31** (v1 sunset date).
+### Unversioned → v1
+- Prefix every request path with `/v1` (e.g. `/signals` → `/v1/signals`).
+- Update callback and webhook URLs registered with third parties.
 
 ## Best Practices
 - Always specify the version explicitly in the URL.

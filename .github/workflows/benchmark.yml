@@ -15,7 +15,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgis/postgis:15-3.4-alpine
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -70,7 +70,7 @@ jobs:
           REDIS_PORT: 6379
 
       - name: Wait for app to be ready
-        run: npx wait-on http://localhost:3000/api/v1/health --timeout 30000
+        run: npx wait-on http://localhost:3000/v1/health --timeout 30000
 
       - name: Install autocannon
         run: npm install -g autocannon
@@ -78,7 +78,7 @@ jobs:
       - name: Benchmark signal feed
         run: |
           autocannon -c 10 -d 15 --json \
-            http://localhost:3000/api/v1/signals \
+            http://localhost:3000/v1/signals \
             > benchmark-signal-feed.json
           cat benchmark-signal-feed.json
 
