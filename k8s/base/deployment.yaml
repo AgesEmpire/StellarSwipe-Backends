@@ -35,7 +35,7 @@ spec:
         checksum/config: '' # set by kustomize / Helm at deploy time
         prometheus.io/scrape: 'true'
         prometheus.io/port: '3000'
-        prometheus.io/path: '/api/v1/metrics'
+        prometheus.io/path: '/v1/metrics'
     spec:
       serviceAccountName: stellarswipe-api
       terminationGracePeriodSeconds: 60
@@ -180,7 +180,7 @@ spec:
           # Startup probe: allow up to 90 s for NestJS DI + DB migration + queue init
           startupProbe:
             httpGet:
-              path: /api/v1/health/live
+              path: /v1/health/live
               port: http
             failureThreshold: 18 # 18 × 5s = 90s max startup window
             periodSeconds: 5
@@ -190,7 +190,7 @@ spec:
           # Checking dependencies here would cause restarts on transient failures.
           livenessProbe:
             httpGet:
-              path: /api/v1/health/live
+              path: /v1/health/live
               port: http
             initialDelaySeconds: 0 # startupProbe guards the initial window
             periodSeconds: 10
@@ -202,7 +202,7 @@ spec:
           # /health/ready checks database, Redis cache, worker queue, and blockchain services.
           readinessProbe:
             httpGet:
-              path: /api/v1/health/ready
+              path: /v1/health/ready
               port: http
             initialDelaySeconds: 0
             periodSeconds: 5

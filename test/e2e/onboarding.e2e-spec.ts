@@ -23,7 +23,7 @@ describe('Onboarding Flow (E2E)', () => {
 
     // Step 2: Register user
     const registerResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({
         walletAddress: connection.address,
         username: 'testuser',
@@ -37,7 +37,7 @@ describe('Onboarding Flow (E2E)', () => {
 
     // Step 3: View signal feed
     const feedResponse = await request(app.getHttpServer())
-      .get('/api/v1/signals')
+      .get('/v1/signals')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -45,7 +45,7 @@ describe('Onboarding Flow (E2E)', () => {
 
     // Step 4: View portfolio
     const portfolioResponse = await request(app.getHttpServer())
-      .get('/api/v1/portfolio')
+      .get('/v1/portfolio')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -54,7 +54,7 @@ describe('Onboarding Flow (E2E)', () => {
 
   it('should handle wallet connection failure', async () => {
     const invalidResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
+      .post('/v1/auth/register')
       .send({
         walletAddress: 'INVALID',
         username: 'testuser',

@@ -68,6 +68,6 @@ describe('VersionCompatibilityGuard', () => {
     expect(guard.canActivate(mockContext)).toBe(true);
     expect(mockResponse.setHeader).toHaveBeenCalledWith('Deprecation', 'true');
     expect(mockResponse.setHeader).toHaveBeenCalledWith('Sunset', '2025-12-31');
-    expect(mockResponse.setHeader).toHaveBeenCalledWith('Link', '</api/v2>; rel="successor-version"');
+    expect(mockResponse.setHeader).toHaveBeenCalledWith('Link', '</v2>; rel="successor-version"');
   });
 });

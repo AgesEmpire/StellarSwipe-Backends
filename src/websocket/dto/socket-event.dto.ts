@@ -6,6 +6,9 @@ export enum SocketEvent {
   CONTEST_LEADERBOARD_UPDATED = 'contest:leaderboard:updated',
   NOTIFICATION = 'notification:new',
   CHAT_MESSAGE = 'chat:message',
+  CHAT_READ = 'chat:read',
+  TYPING_START = 'typing:start',
+  TYPING_STOP = 'typing:stop',
 }
 
 export enum SocketRoom {

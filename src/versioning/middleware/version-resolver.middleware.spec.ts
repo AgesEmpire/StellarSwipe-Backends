@@ -26,17 +26,25 @@ function buildMockReq(path: string, headerVersion?: string) {
 // Tests
 // ---------------------------------------------------------------------------
 
+const config = {
+  defaultVersion: '1',
+  versions: {
+    '1': { status: VersionStatus.DEPRECATED, sunsetDate: '2099-12-31', successorVersion: '2' },
+    '2': { status: VersionStatus.SUPPORTED, description: 'Current stable version.' },
+  },
+};
+
 describe('VersionResolverMiddleware', () => {
   let middleware: VersionResolverMiddleware;
   let versionManager: VersionManagerService;
 
   beforeEach(async () => {
-    versionManager = new VersionManagerService();
+    versionManager = new VersionManagerService(config);
     middleware = new VersionResolverMiddleware(versionManager);
   });
 
   it('resolves version from URL path', () => {
-    const req = buildMockReq('/api/v2/signals');
+    const req = buildMockReq('/v2/signals');
     const res = buildMockRes();
     const next = jest.fn();
 
@@ -69,7 +77,7 @@ describe('VersionResolverMiddleware', () => {
   });
 
   it('throws NotFoundException for unsupported version', () => {
-    const req = buildMockReq('/api/v99/signals');
+    const req = buildMockReq('/v99/signals');
     const res = buildMockRes();
     const next = jest.fn();
 
@@ -78,23 +86,23 @@ describe('VersionResolverMiddleware', () => {
   });
 
   it('sets Deprecation headers for deprecated version (v1)', () => {
-    const req = buildMockReq('/api/v1/signals');
+    const req = buildMockReq('/v1/signals');
     const res = buildMockRes();
     const next = jest.fn();
 
     middleware.use(req, res as any, next);
 
     expect(res.setHeader).toHaveBeenCalledWith('Deprecation', 'true');
-    expect(res.setHeader).toHaveBeenCalledWith('Sunset', '2025-12-31');
+    expect(res.setHeader).toHaveBeenCalledWith('Sunset', '2099-12-31');
     expect(res.setHeader).toHaveBeenCalledWith(
       'Link',
-      '</api/v2>; rel="successor-version"',
+      '</v2>; rel="successor-version"',
     );
     expect(next).toHaveBeenCalled();
   });
 
   it('does NOT set Deprecation headers for current version (v2)', () => {
-    const req = buildMockReq('/api/v2/signals');
+    const req = buildMockReq('/v2/signals');
     const res = buildMockRes();
     const next = jest.fn();
 
@@ -105,7 +113,7 @@ describe('VersionResolverMiddleware', () => {
   });
 
   it('URL version takes precedence over header version', () => {
-    const req = buildMockReq('/api/v2/signals', '1');
+    const req = buildMockReq('/v2/signals', '1');
     const res = buildMockRes();
     const next = jest.fn();
 
@@ -117,7 +125,7 @@ describe('VersionResolverMiddleware', () => {
   it('throws NotFoundException for sunset version', () => {
     // Temporarily override isSupported to simulate a sunset version
     jest.spyOn(versionManager, 'isSupported').mockReturnValue(false);
-    const req = buildMockReq('/api/v1/signals');
+    const req = buildMockReq('/v1/signals');
     const res = buildMockRes();
     const next = jest.fn();
 
@@ -126,7 +134,7 @@ describe('VersionResolverMiddleware', () => {
 
   describe('version negotiation headers', () => {
     it('sets X-API-Version to the resolved version for a supported, non-deprecated request', () => {
-      const req = buildMockReq('/api/v2/signals');
+      const req = buildMockReq('/v2/signals');
       const res = buildMockRes();
       const next = jest.fn();
 
@@ -136,7 +144,7 @@ describe('VersionResolverMiddleware', () => {
     });
 
     it('sets X-API-Supported-Versions listing every supported version', () => {
-      const req = buildMockReq('/api/v2/signals');
+      const req = buildMockReq('/v2/signals');
       const res = buildMockRes();
       const next = jest.fn();
 
@@ -161,7 +169,7 @@ describe('VersionResolverMiddleware', () => {
     });
 
     it('does NOT set negotiation headers when the version is rejected', () => {
-      const req = buildMockReq('/api/v99/signals');
+      const req = buildMockReq('/v99/signals');
       const res = buildMockRes();
       const next = jest.fn();
 

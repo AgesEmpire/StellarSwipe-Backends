@@ -17,6 +17,6 @@ import { WsJwtGuard } from './guards/ws-jwt.guard';
     }),
   ],
   providers: [WebsocketGateway, SocketManagerService, WsJwtGuard],
-  exports: [SocketManagerService, WebsocketGateway],
+  exports: [SocketManagerService, WebsocketGateway, WsJwtGuard],
 })
 export class WebsocketModule {}

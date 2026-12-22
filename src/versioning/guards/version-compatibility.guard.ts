@@ -40,7 +40,7 @@ export class VersionCompatibilityGuard implements CanActivate {
       res.setHeader('Deprecation', 'true');
       if (meta?.sunsetDate) res.setHeader('Sunset', meta.sunsetDate);
       if (meta?.successorVersion) {
-        res.setHeader('Link', `</api/v${meta.successorVersion}>; rel="successor-version"`);
+        res.setHeader('Link', `</v${meta.successorVersion}>; rel="successor-version"`);
       }
     }
 

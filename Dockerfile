@@ -40,6 +40,6 @@ USER nestjs
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-  CMD wget -qO /dev/null http://127.0.0.1:3000/health/liveness || exit 1
+  CMD node -e "require('http').get('http://localhost:3000/v1/health', (r) => { if (r.statusCode !== 200) throw new Error(r.statusCode) })"
 
 CMD ["sh", "-c", "node node_modules/typeorm/cli.js migration:run -d migrations/config/typeorm.config.js && exec node dist/main.js"]

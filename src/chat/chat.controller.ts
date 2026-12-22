@@ -38,7 +38,12 @@ export class ChatController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get the message history of a match, newest first (cursor-paginated)' })
+  @ApiOperation({
+    summary: 'Get the message history of a match, newest first (cursor-paginated)',
+    description:
+      'Fetching the first page (no cursor) opens the conversation: messages received ' +
+      'so far are marked as read and the sender is notified with a `chat:read` event.',
+  })
   @ApiResponse({ status: 200, description: 'Page of messages' })
   @ApiResponse({ status: 403, description: 'Not part of this match' })
   @ApiResponse({ status: 404, description: 'Match not found' })

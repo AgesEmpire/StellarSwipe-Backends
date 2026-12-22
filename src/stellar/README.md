@@ -112,17 +112,17 @@ Integrates streaming with business logic:
 
 ### Start Watching Account
 ```http
-POST /api/v1/horizon-stream/watch/{publicKey}
+POST /v1/horizon-stream/watch/{publicKey}
 ```
 
 ### Stop Watching Account
 ```http
-DELETE /api/v1/horizon-stream/watch/{publicKey}
+DELETE /v1/horizon-stream/watch/{publicKey}
 ```
 
 ### Watch Multiple Accounts
 ```http
-POST /api/v1/horizon-stream/watch-multiple
+POST /v1/horizon-stream/watch-multiple
 Content-Type: application/json
 
 {
@@ -132,7 +132,7 @@ Content-Type: application/json
 
 ### Get Stream Status
 ```http
-GET /api/v1/horizon-stream/status
+GET /v1/horizon-stream/status
 ```
 
 Response:
@@ -255,13 +255,13 @@ The system provides comprehensive monitoring:
 
 ```bash
 # Start watching a test account
-curl -X POST http://localhost:3000/api/v1/horizon-stream/watch/GCLWGQPMKXQSPF776IU33AH4PZNOOWNAWGGKVTBQMIC5IMKUNP3E6NVU
+curl -X POST http://localhost:3000/v1/horizon-stream/watch/GCLWGQPMKXQSPF776IU33AH4PZNOOWNAWGGKVTBQMIC5IMKUNP3E6NVU
 
 # Check stream status
-curl http://localhost:3000/api/v1/horizon-stream/status
+curl http://localhost:3000/v1/horizon-stream/status
 
 # Stop watching
-curl -X DELETE http://localhost:3000/api/v1/horizon-stream/watch/GCLWGQPMKXQSPF776IU33AH4PZNOOWNAWGGKVTBQMIC5IMKUNP3E6NVU
+curl -X DELETE http://localhost:3000/v1/horizon-stream/watch/GCLWGQPMKXQSPF776IU33AH4PZNOOWNAWGGKVTBQMIC5IMKUNP3E6NVU
 ```
 
 ## Integration with Trades

@@ -10,7 +10,7 @@ metadata:
     # Expose Prometheus metrics scraping
     prometheus.io/scrape: "true"
     prometheus.io/port: "3000"
-    prometheus.io/path: "/api/v1/metrics"
+    prometheus.io/path: "/v1/metrics"
 spec:
   # ClusterIP — traffic enters via the Ingress, not directly via LoadBalancer.
   # Use LoadBalancer only for staging/production overlays that need a cloud LB.
