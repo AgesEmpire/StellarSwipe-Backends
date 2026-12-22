@@ -521,26 +521,26 @@ The script exits with code `1` and prints the offending cycles if circular modul
 2. Extract the shared logic into a new `CommonModule` that both modules can import without creating a cycle.
 3. Re-run `npm run docs:module-graph` to confirm the cycle is gone.
 
-## Docker Compose Dev Profiles
+## Docker Compose
 
-The `docker-compose.yml` defines profiles so you can start only the services a given module needs instead of the full stack.
-
-| Profile | Services started | Use case |
-|---------|-----------------|----------|
-| *(none — default)* | app + postgres + redis | Full local development |
-| `db-only` | postgres | DB-focused module tests |
-| `cache-only` | redis | Cache / session module tests |
+`docker-compose.yml` runs the app, PostgreSQL and Redis for local development. Every variable has a development default; put overrides in a `.env` file.
 
 ```bash
-# Full stack (default)
+# Full stack
 docker-compose up -d
 
-# Postgres only
-docker-compose --profile db-only up -d
-
-# Redis only
-docker-compose --profile cache-only up -d
+# Single services
+docker-compose up -d postgres
+docker-compose up -d redis
 ```
+
+## Development Data
+
+`npm run seed` fills the database with 60 fake users and their preferences, interests, swipes, matches and messages. It can be run repeatedly, and skips the fake data when `NODE_ENV` is `production` or `mainnet`. See [src/database/seeds/README.md](src/database/seeds/README.md).
+
+## E2E Tests
+
+`npm run test:e2e` covers registration, login, profile update, swipe, match and chat. It **drops and recreates** the schema of the PostgreSQL database named by `TEST_DATABASE_NAME` (default `stellarswipe_test`), and refuses to run unless that name contains `test`. The connection is set with `TEST_DATABASE_HOST`, `_PORT`, `_USER` and `_PASSWORD`.
 
 ## Documentation
 

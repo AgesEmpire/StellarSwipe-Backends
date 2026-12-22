@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SanitizeEmail } from '../../common/sanitizers/input.sanitizer';
 
@@ -13,4 +13,15 @@ export class LoginDto {
   @IsNotEmpty()
   @MaxLength(128, { message: 'password must not exceed 128 characters' })
   password!: string;
+
+  /** Required when 2FA is enabled on the account (or provide backupCode). */
+  @IsOptional()
+  @IsString()
+  @Length(6, 6)
+  totpCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(10, 10)
+  backupCode?: string;
 }

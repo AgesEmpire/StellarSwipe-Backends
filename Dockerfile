@@ -1,40 +1,45 @@
-# Stage 1: Install production deps
-FROM node:18-alpine AS dependencies
+# Stage 1: production dependencies, without files that are never loaded at runtime
+FROM node:22-alpine AS dependencies
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --only=production --legacy-peer-deps
+COPY package.json package-lock.json .npmrc ./
+# Native modules ship prebuilt binaries; skipping scripts also skips husky.
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+  && find node_modules -type f \( -name '*.map' -o -name '*.ts' -o -name '*.mts' -o -name '*.cts' -o -name '*.md' \) -delete \
+  && find node_modules -type d -path '*/prebuilds/*' -prune ! -name 'linux-*' -exec rm -rf {} + \
+  && rm -rf node_modules/@types node_modules/typescript node_modules/typeorm/browser \
+    node_modules/date-fns/cdn* node_modules/date-fns/locale/cdn* \
+    node_modules/rxjs/src node_modules/rxjs/dist/bundles node_modules/rxjs/dist/esm node_modules/rxjs/dist/esm5 \
+    node_modules/stellar-sdk/dist node_modules/@stellar/stellar-sdk/dist node_modules/@stellar/stellar-base/dist
 
-# Stage 2: Build
-FROM node:18-alpine AS build
+# Stage 2: compile the app and, separately, the migrations (main.ts does not import them)
+FROM node:22-alpine AS build
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --legacy-peer-deps
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY . .
+RUN npx tsc --outDir migrations --rootDir src --module commonjs --target ES2020 \
+    --esModuleInterop --skipLibCheck --experimentalDecorators --emitDecoratorMetadata \
+    src/config/typeorm.config.ts src/database/migrations/[0-9]*.ts
 RUN npm run build
 
-# Stage 3: Production
-FROM node:18-alpine AS production
+# Stage 3: runtime with only the Node.js binary, no npm
+FROM alpine:3.22 AS production
 WORKDIR /app
 
-RUN addgroup -g 1001 -S nodejs && adduser -S nestjs -u 1001
+RUN apk add --no-cache nodejs \
+  && addgroup -g 1001 -S nodejs && adduser -S nestjs -u 1001 -G nodejs \
+  && chown nestjs:nodejs /app
 
-COPY --from=dependencies --chown=nestjs:nodejs /app/node_modules ./node_modules
-COPY --from=build --chown=nestjs:nodejs /app/dist ./dist
-COPY --chown=nestjs:nodejs package.json ./
-
-# The migration CLI (`npm run migration:run`) executes TypeORM's DataSource
-# config via ts-node rather than the compiled dist output, so the runtime
-# image needs the migration sources plus a minimal ts-node toolchain.
-COPY --chown=nestjs:nodejs tsconfig.json ./
-COPY --chown=nestjs:nodejs src/config/typeorm.config.ts ./src/config/typeorm.config.ts
-COPY --chown=nestjs:nodejs src/database/migrations ./src/database/migrations
-RUN npm install --no-save ts-node@^10.9.2 typescript@^5.3.3 tsconfig-paths@^4.2.0
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY --from=build /app/migrations ./migrations
+COPY --from=build /app/dist ./dist
+COPY package.json ./
 
 USER nestjs
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD node -e "require('http').get('http://localhost:3000/v1/health', (r) => { if (r.statusCode !== 200) throw new Error(r.statusCode) })"
 
-CMD ["sh", "-c", "npm run migration:run && node dist/main.js"]
+CMD ["sh", "-c", "node node_modules/typeorm/cli.js migration:run -d migrations/config/typeorm.config.js && exec node dist/main.js"]
