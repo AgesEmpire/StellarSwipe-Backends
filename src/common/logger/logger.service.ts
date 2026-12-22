@@ -48,7 +48,7 @@ export class LoggerService implements NestLoggerService {
             winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
             winston.format.printf((info) => {
               const ctx = info.context ? `[${info.context}]` : '';
-              // eslint-disable-next-line @typescript-eslint/no-unused-vars
+              /* eslint-disable @typescript-eslint/no-unused-vars */
               const {
                 timestamp,
                 level,
@@ -59,6 +59,7 @@ export class LoggerService implements NestLoggerService {
                 environment,
                 ...meta
               } = info;
+              /* eslint-enable @typescript-eslint/no-unused-vars */
               const request = requestId ? ` [${requestId}]` : '';
               const metaStr = Object.keys(meta).length
                 ? `\n${JSON.stringify(meta, null, 2)}`

@@ -1,6 +1,13 @@
 import { CorsOptions } from 'cors';
 
-export const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+export const ALLOWED_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'OPTIONS',
+];
 /** Request headers the API reads that browsers only send when explicitly allowed. */
 export const ALLOWED_HEADERS = [
   'Content-Type',

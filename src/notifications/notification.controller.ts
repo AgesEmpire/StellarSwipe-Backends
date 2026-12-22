@@ -29,7 +29,10 @@ export class NotificationController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get unread notifications for the current user, newest first (cursor-paginated)' })
+  @ApiOperation({
+    summary:
+      'Get unread notifications for the current user, newest first (cursor-paginated)',
+  })
   @ApiResponse({ status: 400, description: 'Invalid pagination parameters' })
   async getNotifications(
     @Request() req: any,

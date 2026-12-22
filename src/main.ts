@@ -5,7 +5,11 @@ import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 import { AppModule } from './app.module';
-import { ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSED_HEADERS } from './common/cors/cors.helper';
+import {
+  ALLOWED_HEADERS,
+  ALLOWED_METHODS,
+  EXPOSED_HEADERS,
+} from './common/cors/cors.helper';
 import { HttpExceptionFilter } from './common/filters';
 import {
   exitOnFatalError,
@@ -99,7 +103,9 @@ function resolveCorsOptions(configService: ConfigService): CorsOptions {
   const allowsAnyOrigin = origins.includes('*');
   if (
     allowsAnyOrigin &&
-    PRODUCTION_ENVIRONMENTS.includes(configService.get<string>('NODE_ENV') ?? '')
+    PRODUCTION_ENVIRONMENTS.includes(
+      configService.get<string>('NODE_ENV') ?? '',
+    )
   ) {
     throw new Error('CORS wildcard origin is not allowed in production');
   }
@@ -433,7 +439,9 @@ async function bootstrap() {
   installFatalErrorHandlers();
 
   // Startup logs are held back until the Winston logger can write them.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
   const logger = app.get(LoggerService);
   app.useLogger(logger);
   setFatalErrorLogger(logger);
@@ -483,4 +491,6 @@ async function bootstrap() {
   await app.listen(Number(configService.get<number>('PORT') ?? 3000));
 }
 
-bootstrap().catch((error) => exitOnFatalError('Application failed to start', error));
+bootstrap().catch((error) =>
+  exitOnFatalError('Application failed to start', error),
+);

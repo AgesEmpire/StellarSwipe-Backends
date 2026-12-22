@@ -10,7 +10,11 @@ import {
   NotificationStatus,
   resolveNotificationPriority,
 } from './entities/notification.entity';
-import { CursorPage, CursorPaginationDto, cursorPaginate } from '../common/pagination';
+import {
+  CursorPage,
+  CursorPaginationDto,
+  cursorPaginate,
+} from '../common/pagination';
 import { SendNotificationDto } from './dto/send-notification.dto';
 import { PreferencesService } from './preferences/preferences.service';
 import { ConsentService } from './consent.service';

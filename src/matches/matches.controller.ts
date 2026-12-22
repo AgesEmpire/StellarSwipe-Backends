@@ -1,4 +1,12 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, Request, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CursorPage, CursorPaginationDto } from '../common/pagination';
@@ -13,7 +21,10 @@ export class MatchesController {
   constructor(private readonly matchesService: MatchesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List matches of the current user, newest first (cursor-paginated)' })
+  @ApiOperation({
+    summary:
+      'List matches of the current user, newest first (cursor-paginated)',
+  })
   @ApiResponse({ status: 200, description: 'Page of matches' })
   @ApiResponse({ status: 400, description: 'Invalid pagination parameters' })
   async findAll(

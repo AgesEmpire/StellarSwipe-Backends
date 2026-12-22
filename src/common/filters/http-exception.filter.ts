@@ -46,7 +46,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const errorCode = this.extractErrorCode(body, statusCode);
     const error = this.statusToErrorName(statusCode);
     const details = this.extractDetails(body);
-    const requestId = (req.headers[REQUEST_ID_HEADER] as string | undefined) ?? undefined;
+    const requestId =
+      (req.headers[REQUEST_ID_HEADER] as string | undefined) ?? undefined;
     const traceId = (req.headers[TRACE_ID_HEADER] as string | undefined) ?? undefined;
 
     const payload: ErrorPayload = {
