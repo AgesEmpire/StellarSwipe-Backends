@@ -24,6 +24,30 @@ export class PortfolioAppliedTrade {
   @Column({ name: 'execution_record_id', length: 128, nullable: true })
   executionRecordId?: string | null;
 
+  /** Stellar fill reference (Horizon operation / trade id) for this fill. */
+  @Column({ name: 'stellar_fill_ref', length: 128, nullable: true })
+  stellarFillRef?: string | null;
+
+  /** Exact decimal quantity filled, stored as numeric(28,8). */
+  @Column({ name: 'filled_quantity', type: 'decimal', precision: 28, scale: 8, nullable: true })
+  filledQuantity?: string | null;
+
+  /** Exact decimal price of this fill, stored as numeric(28,8). */
+  @Column({ name: 'filled_price', type: 'decimal', precision: 28, scale: 8, nullable: true })
+  filledPrice?: string | null;
+
+  /** Exact decimal cost (quantity * price) of this fill, numeric(28,8). */
+  @Column({ name: 'filled_cost', type: 'decimal', precision: 28, scale: 8, nullable: true })
+  filledCost?: string | null;
+
+  /** Position size remaining after this fill was applied, numeric(28,8). */
+  @Column({ name: 'remaining_quantity', type: 'decimal', precision: 28, scale: 8, nullable: true })
+  remainingQuantity?: string | null;
+
+  /** Cost basis remaining after this fill was applied, numeric(28,8). */
+  @Column({ name: 'remaining_cost_basis', type: 'decimal', precision: 28, scale: 8, nullable: true })
+  remainingCostBasis?: string | null;
+
   @CreateDateColumn({ name: 'applied_at' })
   appliedAt!: Date;
 }
