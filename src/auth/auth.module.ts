@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -16,6 +15,9 @@ import { SocialAuthController } from './social/social-auth.controller';
 import { UsersModule } from '../users/users.module';
 import { TwoFactor } from './two-factor/entities/two-factor.entity';
 import { TwoFactorService } from './two-factor/two-factor.service';
+import { GoogleStrategy } from './strategies/google.strategy';
+import { GoogleOauthService } from './social/google-oauth.service';
+import { GoogleAuthController } from './social/google-auth.controller';
 import { TwoFactorController } from './two-factor/two-factor.controller';
 import { RecoveryCodeService } from './two-factor/recovery-code.service';
 import { AuthAuditService } from './auth-audit.service';
@@ -45,17 +47,9 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
 @Module({
   imports: [
     PassportModule,
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: async (configService: ConfigService) => ({
-        secret: configService.get<string>('jwt.secret'),
-        signOptions: {
-          expiresIn: configService.get('jwt.expiresIn'),
-          issuer: configService.get<string>('jwt.issuer'),
-          audience: configService.get<string>('jwt.audience'),
-        },
-      }),
+    JwtModule.register({
+      secret: process.env.JWT_SECRET,
+      signOptions: { expiresIn: '15m' },
     }),
     CacheModule,
     AuditModule,
@@ -78,10 +72,13 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
     SocialAuthController,
     TwoFactorController,
     WebauthnController,
+    GoogleAuthController,
   ],
   providers: [
     AuthService,
     JwtStrategy,
+    GoogleStrategy,
+    GoogleOauthService,
     JwtAuthGuard,
     WsJwtAuthGuard,
     TwitterOauthService,
@@ -117,5 +114,8 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
     PasswordHasherService,
     WalletChallengeService,
   ],
+  controllers: [AuthController],
+  providers: [AuthService, JwtStrategy],
+  exports: [AuthService],
 })
 export class AuthModule {}

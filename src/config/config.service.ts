@@ -42,6 +42,36 @@ export class ConfigService {
     return this.config.get<number>('app.slippageToleranceBps', 50);
   }
 
+  // ── Mobile client runtime configuration (#1762) ────────────────────────────
+  get minAppVersion(): string {
+    return this.config.get<string>('app.minAppVersion', '1.0.0');
+  }
+
+  get maintenanceMode(): boolean {
+    return this.config.get<string>('app.maintenanceMode', 'false') === 'true';
+  }
+
+  get supportContact(): string {
+    return this.config.get<string>('app.supportContact', 'support@stellarswipe.app');
+  }
+
+  /**
+   * Feature flags are managed via environment variables prefixed with
+   * FEATURE_FLAG_ (e.g. FEATURE_FLAG_NEW_SWAP_UI=true). The prefix is stripped
+   * and the remaining name is lowercased with underscores converted to hyphens
+   * so flags are exposed as stable, client-friendly keys.
+   */
+  get featureFlags(): Record<string, boolean> {
+    const flags: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (!key.startsWith('FEATURE_FLAG_')) continue;
+      const name = key.slice('FEATURE_FLAG_'.length).toLowerCase().replace(/_/g, '-');
+      if (!name) continue;
+      flags[name] = value === 'true';
+    }
+    return flags;
+  }
+
   // ── Database ───────────────────────────────────────────────────────────────
   get databaseHost(): string {
     return this.config.getOrThrow<string>('database.host');

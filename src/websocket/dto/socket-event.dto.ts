@@ -7,6 +7,9 @@ export enum SocketEvent {
   MATCH_UNMATCHED = 'match:unmatched',
   NOTIFICATION = 'notification:new',
   CHAT_MESSAGE = 'chat:message',
+  CHAT_READ = 'chat:read',
+  TYPING_START = 'typing:start',
+  TYPING_STOP = 'typing:stop',
 }
 
 export enum SocketRoom {

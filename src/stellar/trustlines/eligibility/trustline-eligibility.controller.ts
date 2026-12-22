@@ -7,7 +7,7 @@ import { TrustlineEligibilityResult, TrustlineEligibilityService } from './trust
 @ApiTags('Trustlines')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
-@Controller('api/v1/trustlines')
+@Controller('trustlines')
 export class TrustlineEligibilityController {
   constructor(private readonly eligibility: TrustlineEligibilityService) {}
 

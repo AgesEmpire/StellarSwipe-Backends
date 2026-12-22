@@ -1,182 +1,89 @@
-import {
-    Body,
-    Controller,
-    Delete,
-    Get,
-    HttpCode,
-    HttpStatus,
-    Param,
-    Patch,
-    Post,
-    Req,
-    Request,
-    UploadedFile,
-    UseGuards,
-    UseInterceptors,
-    UsePipes,
-    ValidationPipe,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { AvatarFile, AvatarService, MAX_AVATAR_SIZE_BYTES } from './avatar/avatar.service';
-import { AvatarSizeLimitInterceptor } from './avatar/avatar-size-limit.interceptor';
+import { Controller, Get, Post, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdatePreferenceDto } from './dto/update-preference.dto';
-import { UpdateProfileDto } from './dto/update-profile.dto';
-import { UserProfileDto } from './dto/user-profile.dto';
-import { User } from './entities/user.entity';
-import { UserPreference } from './entities/user-preference.entity';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import Stripe from 'stripe';
 
-@ApiTags('users')
-@Controller('users')
-@UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+@Controller()
 export class UsersController {
-    constructor(
-        private readonly usersService: UsersService,
-        private readonly avatarService: AvatarService,
-    ) { }
+  private readonly stripe: Stripe;
 
-    /**
-     * Get the authenticated user's own profile
-     */
-    @Get('me')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    @ApiOperation({ summary: "Get the authenticated user's profile" })
-    @ApiResponse({ status: 200, type: UserProfileDto })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    async getMe(@Req() req: { user: { id: string } }): Promise<UserProfileDto> {
-        return UserProfileDto.from(await this.usersService.findById(req.user.id));
+  constructor(private readonly usersService: UsersService) {
+    this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
+      apiVersion: '2023-10-16',
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/me/subscription')
+  async getMySubscription(@Req() req: any) {
+    const user = await this.usersService.findById(req.user.id);
+    return {
+      plan: user?.subscriptionPlan ?? 'free',
+      expiresAt: user?.subscriptionExpiresAt ?? null,
+    };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('payments/checkout')
+  async createCheckoutSession(@Req() req: any, @Body() body: { priceId?: string }) {
+    const priceId = body?.priceId ?? process.env.STRIPE_PREMIUM_PRICE_ID;
+    if (!priceId) {
+      throw new BadRequestException('Missing Stripe price id');
     }
 
-    /**
-     * Update the authenticated user's own profile
-     */
-    @Patch('me')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    @ApiOperation({ summary: "Update the authenticated user's name, bio or avatar" })
-    @ApiResponse({ status: 200, type: UserProfileDto })
-    @ApiResponse({ status: 400, description: 'Invalid profile fields' })
-    @ApiResponse({ status: 401, description: 'Authentication required' })
-    async updateMe(
-        @Req() req: { user: { id: string } },
-        @Body() { name, bio, avatarUrl }: UpdateProfileDto,
-    ): Promise<UserProfileDto> {
-        const user = await this.usersService.update(req.user.id, {
-            displayName: name,
-            bio,
-            avatarUrl,
-        });
-        return UserProfileDto.from(user);
+    const session = await this.stripe.checkout.sessions.create({
+      mode: 'subscription',
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: process.env.STRIPE_SUCCESS_URL ?? 'http://localhost:3000/premium/success',
+      cancel_url: process.env.STRIPE_CANCEL_URL ?? 'http://localhost:3000/premium/cancel',
+      client_reference_id: String(req.user.id),
+      metadata: { userId: String(req.user.id) },
+    });
+
+    return { url: session.url };
+  }
+
+  @Post('payments/webhook')
+  @HttpCode(200)
+  async handleStripeWebhook(
+    @Req() req: any,
+    @Headers('stripe-signature') signature: string,
+  ) {
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET as string;
+    let event: Stripe.Event;
+
+    try {
+      event = this.stripe.webhooks.constructEvent(req.rawBody, signature, webhookSecret);
+    } catch (err) {
+      throw new BadRequestException(`Webhook Error: ${(err as Error).message}`);
     }
 
-    /**
-     * Create a new user with wallet address
-     * Handles reconnecting users with same wallet by returning existing user
-     */
-    @Post()
-    @HttpCode(HttpStatus.CREATED)
-    async createUser(@Body() createUserDto: CreateUserDto): Promise<User> {
-        return this.usersService.createUser(createUserDto);
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const userId = session.metadata?.userId ?? session.client_reference_id;
+        if (userId) {
+          await this.usersService.updateSubscription(userId, 'premium', new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
+        }
+        break;
+      }
+      case 'customer.subscription.deleted':
+      case 'customer.subscription.updated': {
+        const subscription = event.data.object as Stripe.Subscription;
+        const userId = subscription.metadata?.userId;
+        if (userId) {
+          const active = subscription.status === 'active' || subscription.status === 'trialing';
+          const expiresAt = active
+            ? new Date((subscription as any).current_period_end * 1000)
+            : null;
+          await this.usersService.updateSubscription(userId, active ? 'premium' : 'free', expiresAt);
+        }
+        break;
+      }
+      default:
+        break;
     }
 
-    /**
-     * Upload an avatar image for the authenticated user
-     */
-    @Post('me/avatar')
-    @HttpCode(HttpStatus.OK)
-    @UseGuards(JwtAuthGuard)
-    @UseInterceptors(
-        // Must stay first: it wraps FileInterceptor to turn its 413 into a 400.
-        AvatarSizeLimitInterceptor,
-        FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_SIZE_BYTES, files: 1 } }),
-    )
-    @ApiBearerAuth()
-    @ApiOperation({ summary: 'Upload an avatar image (JPEG or PNG, max 5MB)' })
-    @ApiConsumes('multipart/form-data')
-    @ApiBody({
-        schema: {
-            type: 'object',
-            required: ['file'],
-            properties: { file: { type: 'string', format: 'binary' } },
-        },
-    })
-    @ApiResponse({ status: 200, description: 'Avatar stored; returns the new avatarUrl' })
-    @ApiResponse({ status: 400, description: 'Missing file, unsupported type or file too large' })
-    async uploadAvatar(
-        @UploadedFile() file: AvatarFile,
-        @Request() req: { user: { id: string } },
-    ): Promise<{ avatarUrl: string }> {
-        return this.avatarService.upload(req.user.id, file);
-    }
-
-    /**
-     * Get user by wallet address
-     */
-    @Get('wallet/:walletAddress')
-    async findByWalletAddress(
-        @Param('walletAddress') walletAddress: string,
-    ): Promise<User> {
-        return this.usersService.findByWalletAddress(walletAddress);
-    }
-
-    /**
-     * Find or create user by wallet address
-     * Useful for wallet connection flow
-     */
-    @Post('connect')
-    @HttpCode(HttpStatus.OK)
-    async connectWallet(
-        @Body() createUserDto: CreateUserDto,
-    ): Promise<User> {
-        return this.usersService.findOrCreateByWalletAddress(
-            createUserDto.walletAddress,
-        );
-    }
-
-    /**
-     * Get user preferences
-     */
-    @Get('wallet/:walletAddress/preferences')
-    async getPreferences(
-        @Param('walletAddress') walletAddress: string,
-    ): Promise<UserPreference> {
-        return this.usersService.getPreferences(walletAddress);
-    }
-
-    /**
-     * Update user preferences
-     */
-    @Patch('wallet/:walletAddress/preferences')
-    async updatePreferences(
-        @Param('walletAddress') walletAddress: string,
-        @Body() updatePreferenceDto: UpdatePreferenceDto,
-    ): Promise<UserPreference> {
-        return this.usersService.updatePreferences(walletAddress, updatePreferenceDto);
-    }
-
-    /**
-     * Soft delete user account
-     */
-    @Delete('wallet/:walletAddress')
-    @HttpCode(HttpStatus.NO_CONTENT)
-    async deleteUser(
-        @Param('walletAddress') walletAddress: string,
-    ): Promise<void> {
-        return this.usersService.softDelete(walletAddress);
-    }
-
-    /**
-     * Restore a soft-deleted user account
-     */
-    @Post('wallet/:walletAddress/restore')
-    @HttpCode(HttpStatus.OK)
-    async restoreUser(
-        @Param('walletAddress') walletAddress: string,
-    ): Promise<User> {
-        return this.usersService.restore(walletAddress);
-    }
+    return { received: true };
+  }
 }

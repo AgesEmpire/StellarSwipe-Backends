@@ -7,13 +7,16 @@ import { PaymentAuditService } from './payment-audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { WebhookIdempotencyModule } from '../common/webhook-idempotency.module';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
-
-@Module({
-  imports: [ConfigModule, AuthModule, WebhookIdempotencyModule, FeatureFlagsModule],
 import { AuditModule } from '../audit-log/audit.module';
 
 @Module({
-  imports: [ConfigModule, AuthModule, AuditModule],
+  imports: [
+    ConfigModule,
+    AuthModule,
+    WebhookIdempotencyModule,
+    FeatureFlagsModule,
+    AuditModule,
+  ],
   controllers: [PaymentsController],
   providers: [StripePaymentService, PaymentGatewayFactory, PaymentAuditService],
   exports: [StripePaymentService, PaymentGatewayFactory, PaymentAuditService],

@@ -30,6 +30,11 @@ export enum KycStatus {
   REJECTED = 'rejected',
 }
 
+export enum LocationSource {
+  MANUAL = 'manual',
+  IP = 'ip',
+}
+
 @Entity('users')
 export class User {
   @PrimaryGeneratedColumn('uuid')
@@ -104,6 +109,19 @@ export class User {
 
   @Column({ type: 'timestamp', nullable: true })
   lastLoginAt?: Date;
+
+  /** Approximate location derived from IP or set manually by the user. */
+  @Column({ name: 'location', type: 'varchar', length: 255, nullable: true })
+  location?: string;
+
+  /** Tracks whether `location` was set manually or derived from IP. */
+  @Column({
+    name: 'location_source',
+    type: 'enum',
+    enum: LocationSource,
+    nullable: true,
+  })
+  locationSource?: LocationSource;
 
   @CreateDateColumn()
   createdAt!: Date;

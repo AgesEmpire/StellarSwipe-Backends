@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { SanitizeString } from '../../common/sanitizers/input.sanitizer';
 import { IsStellarPublicKey } from '../../common/decorators/validation.decorator';
 
@@ -27,4 +27,15 @@ export class VerifySignatureDto {
   @IsString()
   @MaxLength(128)
   network?: string;
+
+  /** Required when 2FA is enabled on the account (or provide backupCode). */
+  @IsOptional()
+  @IsString()
+  @Length(6, 6)
+  totpCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(10, 10)
+  backupCode?: string;
 }

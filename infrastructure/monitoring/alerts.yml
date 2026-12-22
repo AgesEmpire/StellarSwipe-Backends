@@ -15,7 +15,7 @@ groups:
 
       - alert: HealthCheckFailing
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route=~"/api/v1/health.*", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route=~"/v1/health.*", status_code=~"5.."}[5m])) > 0
         for: 2m
         labels:
           severity: critical
@@ -27,7 +27,7 @@ groups:
 
       - alert: DatabaseDown
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route="/api/v1/health/db", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route="/v1/health/db", status_code=~"5.."}[5m])) > 0
         for: 1m
         labels:
           severity: critical
@@ -61,7 +61,7 @@ groups:
 
       - alert: RedisDown
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route="/api/v1/health/cache", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route="/v1/health/cache", status_code=~"5.."}[5m])) > 0
         for: 1m
         labels:
           severity: critical
@@ -88,7 +88,7 @@ groups:
 
       - alert: StellarHorizonDown
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route="/api/v1/health/stellar", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route="/v1/health/stellar", status_code=~"5.."}[5m])) > 0
         for: 2m
         labels:
           severity: warning
@@ -99,7 +99,7 @@ groups:
 
       - alert: SorobanRpcDown
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route="/api/v1/health/soroban", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route="/v1/health/soroban", status_code=~"5.."}[5m])) > 0
         for: 2m
         labels:
           severity: warning
@@ -112,7 +112,7 @@ groups:
 
       - alert: MessageBrokerDown
         expr: |
-          sum(rate(http_requests_total{job="stellarswipe-backend", route="/api/v1/health/broker", status_code=~"5.."}[5m])) > 0
+          sum(rate(http_requests_total{job="stellarswipe-backend", route="/v1/health/broker", status_code=~"5.."}[5m])) > 0
         for: 2m
         labels:
           severity: warning

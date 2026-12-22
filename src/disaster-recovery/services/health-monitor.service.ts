@@ -43,7 +43,7 @@ export class HealthMonitorService {
     private readonly config: ConfigService,
   ) {
     this.horizonUrl = config.get('STELLAR_HORIZON_URL', 'https://horizon.stellar.org');
-    this.apiBaseUrl = config.get('DR_SELF_ENDPOINT', 'http://localhost:3000/api/v1');
+    this.apiBaseUrl = config.get('DR_SELF_ENDPOINT', 'http://localhost:3000/v1');
 
     this.redis = new Redis({
       host: config.get('REDIS_HOST', 'localhost'),

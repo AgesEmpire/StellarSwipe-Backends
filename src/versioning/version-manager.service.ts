@@ -7,12 +7,6 @@ const DEFAULT_CONFIG: VersionConfig = {
   defaultVersion: '1',
   versions: {
     '1': {
-      status: VersionStatus.DEPRECATED,
-      sunsetDate: '2025-12-31',
-      successorVersion: '2',
-      description: 'Legacy API version. Please migrate to v2.',
-    },
-    '2': {
       status: VersionStatus.SUPPORTED,
       description: 'Current stable version.',
     },

@@ -20,8 +20,8 @@ function buildContext(
   };
   const req = {
     method: 'GET',
-    url: '/api/v1/signals',
-    originalUrl: '/api/v1/signals',
+    url: '/v1/signals',
+    originalUrl: '/v1/signals',
     ip: '10.0.0.1',
     user: user ?? undefined,
   };
@@ -92,7 +92,7 @@ describe('DeprecationInterceptor', () => {
       const res = ctx.switchToHttp().getResponse() as any;
       expect(res.setHeader).toHaveBeenCalledWith(
         'Link',
-        '</api/v2>; rel="successor-version"',
+        '</v2>; rel="successor-version"',
       );
       done();
     });

@@ -4,7 +4,7 @@ import { HorizonStreamService } from '../services/horizon-stream.service';
 import { WatchAccountsDto } from './dto/watch-accounts.dto';
 
 @ApiTags('Horizon Stream')
-@Controller('api/v1/horizon-stream')
+@Controller('horizon-stream')
 export class HorizonStreamController {
   constructor(private readonly horizonStreamService: HorizonStreamService) {}
 
