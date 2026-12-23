@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -35,6 +36,23 @@ export class ChatController {
     @Request() req: { user: { id: string } },
   ): Promise<Message> {
     return this.chatService.sendMessage(matchId, req.user.id, dto.content);
+  }
+
+  @Delete(':messageId')
+  @ApiOperation({
+    summary: 'Delete your own message; its content is replaced with a placeholder',
+    description: 'The other user is notified with a `chat:message:deleted` event.',
+  })
+  @ApiParam({ name: 'messageId', description: 'UUID of the message' })
+  @ApiResponse({ status: 200, description: 'Message marked as deleted' })
+  @ApiResponse({ status: 403, description: 'Not part of this match, or not the author' })
+  @ApiResponse({ status: 404, description: 'Match or message not found' })
+  async deleteMessage(
+    @Param('matchId', ParseUUIDPipe) matchId: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Request() req: { user: { id: string } },
+  ): Promise<Message> {
+    return this.chatService.deleteMessage(matchId, req.user.id, messageId);
   }
 
   @Get()

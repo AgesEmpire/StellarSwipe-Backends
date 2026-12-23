@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -15,6 +20,8 @@ import { MatchesService } from '../matches/matches.service';
 import { SocketEvent } from '../websocket/dto/socket-event.dto';
 import { WebsocketGateway } from '../websocket/websocket.gateway';
 import { Message } from './entities/message.entity';
+
+export const DELETED_MESSAGE_PLACEHOLDER = 'This message was deleted';
 
 @Injectable()
 export class ChatService {
@@ -60,6 +67,45 @@ export class ChatService {
     }
 
     return message;
+  }
+
+  /**
+   * Deletes a message the caller authored. The row is kept with `deletedAt` set and
+   * its content replaced by a placeholder. Deleting an already deleted message is a no-op.
+   */
+  async deleteMessage(
+    matchId: string,
+    userId: string,
+    messageId: string,
+  ): Promise<Message> {
+    const recipientId = await this.matchesService.getOtherParticipantId(
+      matchId,
+      userId,
+    );
+    const message = await this.messageRepository.findOne({
+      where: { id: messageId, matchId },
+    });
+    if (!message) {
+      throw new NotFoundException('Message not found');
+    }
+    if (message.senderId !== userId) {
+      throw new ForbiddenException('You can only delete your own messages');
+    }
+    if (message.deletedAt) {
+      return message;
+    }
+
+    message.content = DELETED_MESSAGE_PLACEHOLDER;
+    message.deletedAt = new Date();
+    const deleted = await this.messageRepository.save(message);
+
+    this.emitSafely(recipientId, SocketEvent.CHAT_MESSAGE_DELETED, {
+      matchId,
+      messageId: deleted.id,
+      deletedAt: deleted.deletedAt,
+    });
+
+    return deleted;
   }
 
   /** Message history, newest first. Loading the first page marks received messages as read. */
