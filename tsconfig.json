@@ -15,6 +15,7 @@
     "declaration": true,
     "declarationMap": true,
     "strict": false,
+    "isolatedModules": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,

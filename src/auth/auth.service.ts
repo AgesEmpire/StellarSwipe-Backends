@@ -137,9 +137,6 @@ export class AuthService {
     // Successful verification: clear any accumulated failed-attempt count
     await this.resetFailedAttempts(publicKey);
 
-    // 4. Find or create user
-    const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
-
     // 4b. Derive an approximate location from the request IP when the user has
     // not set a manual location yet (#1759).
     await this.applyIpLocationFallback(user, req);
@@ -211,7 +208,7 @@ export class AuthService {
   private async generateUniqueReferralCode(): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = randomBytes(6).toString('hex').toUpperCase();
-      const existing = await this.usersService.findByReferralCode?.(code);
+      const existing = await (this.usersService as any).findByReferralCode?.(code);
       if (!existing) {
         return code;
       }
@@ -225,13 +222,13 @@ export class AuthService {
    * code. Invalid codes are ignored so registration still succeeds.
    */
   private async recordReferral(ref: string, referredUser: User): Promise<void> {
-    const referrer = await this.usersService.findByReferralCode?.(ref);
+    const referrer = await (this.usersService as any).findByReferralCode?.(ref);
     if (!referrer || referrer.id === referredUser.id) {
       return;
     }
 
     try {
-      await this.usersService.createReferral?.({
+      await (this.usersService as any).createReferral?.({
         referrerId: referrer.id,
         referredUserId: referredUser.id,
       });
@@ -282,7 +279,8 @@ export class AuthService {
       acceptLanguage: req?.headers?.['accept-language'] as string | undefined,
     });
 
-   
+    return tokens;
+  }
 
   /**
    * Issues a token pair for a user authenticated by an external OAuth provider
@@ -510,6 +508,222 @@ export class AuthService {
     );
   }
 
-  /* … existing helper methods (validatePassword, forgotPassword, resetPassword,
-     lockout helpers, rejectVerification, etc.) remain unchanged below … */
+  /**
+   * Verifies an email/password pair. On success, a hash produced with a lower
+   * cost than the configured PASSWORD_HASH_ROUNDS is transparently upgraded;
+   * the upgrade is compare-and-set so it never clobbers a concurrent reset.
+   * Unknown emails and wrong passwords raise the same error.
+   */
+  async validatePassword(email: string, password: string): Promise<User> {
+    const user = await this.usersService.findByEmailWithPassword(email);
+    if (!user || user.isActive === false) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const { valid } = await this.passwordHasher.verifyAndUpgrade(
+      password,
+      user.password,
+      (previousHash, upgradedHash) =>
+        this.usersService.updatePasswordIfUnchanged(
+          user.id,
+          previousHash,
+          upgradedHash,
+        ),
+    );
+
+    if (!valid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    delete user.password;
+    return user;
+  }
+
+  /**
+   * Links an external OAuth identity (provider + provider account id) to a
+   * user account, rejecting attempts to attach an identity that already
+   * belongs to a different account.
+   */
+  async linkOAuthAccount(
+    userId: string,
+    provider: string,
+    providerAccountId: string,
+    req?: Request,
+  ): Promise<{ linked: boolean }> {
+    if (!userId || !provider || !providerAccountId) {
+      throw new UnauthorizedException('Invalid OAuth link request');
+    }
+
+    const usersService = this.usersService as any;
+    const existingOwner = await usersService.findByOAuthIdentity?.(
+      provider,
+      providerAccountId,
+    );
+
+    if (existingOwner && existingOwner.id !== userId) {
+      if (req)
+        await this.authAuditService.logLoginFailed(
+          req,
+          `OAuth link conflict: ${provider} identity already linked to another account`,
+        );
+      throw new ConflictException(
+        'This external account is already linked to another user',
+      );
+    }
+
+    if (existingOwner && existingOwner.id === userId) {
+      return { linked: false };
+    }
+
+    const linked = await usersService.linkOAuthIdentity(
+      userId,
+      provider,
+      providerAccountId,
+    );
+
+    if (linked && req) {
+      await this.authAuditService.logLogin(userId, req);
+    }
+
+    return { linked };
+  }
+
+  /**
+   * Starts a password reset. A reset token is stored in cache for one hour
+   * and emailed only when the account exists. The response is uniform and
+   * padded to a minimum duration so timing cannot reveal account existence.
+   */
+  async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
+    const { email } = dto;
+    const startedAt = Date.now();
+
+    let user: User | null = null;
+    try {
+      user = await this.usersService.findByEmail(email);
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) {
+        throw error;
+      }
+    }
+
+    if (user) {
+      const token = randomBytes(32).toString('hex');
+      await this.cacheManager.set(`pwd_reset:${token}`, user.id, 3600000);
+      await this.emailService.sendEmail({
+        to: email,
+        subject: 'Password Reset Request',
+        template: 'password-reset',
+        variables: {
+          name: user.displayName || user.username,
+          link: `https://stellarswipe.com/reset-password?token=${token}`,
+        },
+      });
+    }
+
+    await this.padToMinimumDuration(
+      startedAt,
+      AuthService.FORGOT_PASSWORD_RESPONSE_FLOOR_MS,
+    );
+
+    return { message: 'If this email is registered, you will receive a reset link.' };
+  }
+
+  private async padToMinimumDuration(startedAt: number, floorMs: number): Promise<void> {
+    const remaining = floorMs - (Date.now() - startedAt);
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining));
+    }
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
+    const { token, newPassword } = dto;
+
+    const userId = await this.cacheManager.get<string>(`pwd_reset:${token}`);
+    if (!userId) {
+      throw new UnauthorizedException('Invalid or expired reset token');
+    }
+
+    const hashedPassword = await this.passwordHasher.hash(newPassword);
+    await this.usersService.updatePassword(userId, hashedPassword);
+    await this.cacheManager.del(`pwd_reset:${token}`);
+
+    return { message: 'Password has been successfully reset' };
+  }
+
+  async unlockAccount(publicKey: string): Promise<{ message: string }> {
+    await this.cacheManager.del(`auth_lockout:${publicKey}`);
+    await this.cacheManager.del(`auth_failed_attempts:${publicKey}`);
+
+    await this.authAuditService
+      .logAuthEvent?.({
+        action: AuditAction.ACCOUNT_UNLOCKED,
+        endpoint: '/auth/unlock',
+        method: 'POST',
+        status: AuditStatus.SUCCESS,
+        metadata: { publicKey },
+      })
+      .catch(() => undefined);
+
+    return { message: 'Account unlocked' };
+  }
+
+  /**
+   * Audits and counts a challenge rejection and returns the client-facing
+   * error. Specific reasons go to the audit log only; clients get one of two
+   * generic messages.
+   */
+  private async rejectVerification(
+    publicKey: string,
+    error: unknown,
+    req?: Request,
+  ): Promise<Error> {
+    if (!(error instanceof WalletChallengeRejectedError)) return error as Error;
+
+    if (req)
+      await this.authAuditService.logLoginFailed(
+        req,
+        `Challenge rejected: ${error.reason}`,
+      );
+    await this.recordFailedAttempt(publicKey);
+
+    if (error.reason === 'network_mismatch') {
+      return new UnauthorizedException(
+        'Challenge was not issued for this Stellar network. Request a new challenge on the correct network.',
+      );
+    }
+    return new UnauthorizedException(
+      'Challenge expired, already used, or not found. Please request a new challenge.',
+    );
+  }
+
+  private async isAccountLocked(publicKey: string): Promise<boolean> {
+    const locked = await this.cacheManager.get<boolean>(
+      `auth_lockout:${publicKey}`,
+    );
+    return locked === true;
+  }
+
+  private async recordFailedAttempt(publicKey: string): Promise<void> {
+    const key = `auth_failed_attempts:${publicKey}`;
+    const attempts = (await this.cacheManager.get<number>(key)) ?? 0;
+    const next = attempts + 1;
+
+    await this.cacheManager.set(
+      key,
+      next,
+      AuthService.FAILED_ATTEMPTS_WINDOW_MS,
+    );
+
+    if (next >= AuthService.MAX_FAILED_ATTEMPTS) {
+      await this.cacheManager.set(
+        `auth_lockout:${publicKey}`,
+        true,
+        AuthService.LOCKOUT_DURATION_MS,
+      );
+    }
+  }
+
+  private async resetFailedAttempts(publicKey: string): Promise<void> {
+    await this.cacheManager.del(`auth_failed_attempts:${publicKey}`);
+  }
 }
