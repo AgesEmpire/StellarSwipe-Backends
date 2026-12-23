@@ -1,6 +1,22 @@
-import { Controller, Get, Post, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  Req,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  BadRequestException,
+  ParseUUIDPipe,
+  UseGuards,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../authorization/guards/roles.guard';
+import { Roles } from '../authorization/decorators/roles.decorator';
 import Stripe from 'stripe';
 
 @Controller()
@@ -21,6 +37,23 @@ export class UsersController {
       plan: user?.subscriptionPlan ?? 'free',
       expiresAt: user?.subscriptionExpiresAt ?? null,
     };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('users/me')
+  @HttpCode(HttpStatus.OK)
+  async deleteMyAccount(@Req() req: any) {
+    await this.usersService.softDelete(req.user.id);
+    return { message: 'Account deactivated' };
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Post('users/:id/restore')
+  @HttpCode(HttpStatus.OK)
+  async restoreUser(@Param('id', ParseUUIDPipe) id: string) {
+    await this.usersService.restore(id);
+    return { message: 'Account reactivated' };
   }
 
   @UseGuards(JwtAuthGuard)

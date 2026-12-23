@@ -3,6 +3,7 @@ import {
     Logger,
     NotFoundException,
     ConflictException,
+    UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -305,6 +306,15 @@ export class UsersService {
         try {
             return await this.findByWalletAddress(walletAddress);
         } catch {
+            // A soft-deleted account must not be silently recreated or restored by a wallet login.
+            const deleted = await this.userRepository.findOne({
+                where: { walletAddress },
+                withDeleted: true,
+            });
+            if (deleted?.deletedAt) {
+                throw new UnauthorizedException('Account is deactivated');
+            }
+
             // Generate a username from wallet address (first 8 chars)
             const username = `user_${walletAddress.substring(1, 9).toLowerCase()}`;
             return this.createUser({ username, walletAddress });
@@ -395,21 +405,21 @@ export class UsersService {
         await this.userRepository.update(user.id, { lastLoginAt: new Date() });
     }
 
-    async softDelete(walletAddress: string): Promise<void> {
-        const user = await this.findByWalletAddress(walletAddress);
-        await this.userRepository.softDelete(user.id);
+    /**
+     * Deactivate a user account: sets `deletedAt`, revokes all sessions and
+     * keeps the row. Soft-deleted users are excluded from default queries, so
+     * login and JWT validation reject them afterwards.
+     */
+    async softDelete(userId: string): Promise<void> {
+        await this.findById(userId);
+        await this.userRepository.softDelete(userId);
+        await this.sessionRepository.update({ userId }, { isActive: false });
+        await this.cacheInvalidation.invalidateUserPreferences(userId);
     }
 
-    async restore(walletAddress: string): Promise<User> {
-        const user = await this.userRepository.findOne({
-            where: { walletAddress },
-            withDeleted: true,
-        });
-        if (!user) {
-            throw new NotFoundException('User not found');
-        }
-        await restoreOrThrow(this.userRepository, user.id, 'User not found');
-        return this.findByWalletAddress(walletAddress);
+    /** Reactivate a soft-deleted account (admin action). */
+    async restore(userId: string): Promise<void> {
+        await restoreOrThrow(this.userRepository, userId, 'User not found');
     }
 
     async createSession(
