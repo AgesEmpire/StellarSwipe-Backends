@@ -9,10 +9,18 @@ import {
 } from './cursor-pagination.dto';
 import { decodeCursor, encodeCursor } from './cursor.util';
 
-export interface CursorPaginateOptions {
+export interface CursorPaginateOptions<T> {
   /** Sort column property, e.g. 'createdAt'. Ties are broken by `id`. */
   sortField?: string;
   order?: 'ASC' | 'DESC';
+  /**
+   * Computed sort key (raw SQL, e.g. a CASE expression) used instead of
+   * `sortField`. `value` gives a row's key for the cursor; the key must be a
+   * number or string. Parameters referenced by `sql` must be set on the query
+   * builder beforehand. Pages with `limit` rather than `take`, since TypeORM
+   * cannot order by a dotted raw expression when joins are present.
+   */
+  sortExpression?: { sql: string; value: (row: T) => string | number };
 }
 
 /**
@@ -23,12 +31,12 @@ export interface CursorPaginateOptions {
 export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
   qb: SelectQueryBuilder<T>,
   dto: CursorPaginationDto,
-  { sortField = 'createdAt', order = 'DESC' }: CursorPaginateOptions = {},
+  { sortField = 'createdAt', order = 'DESC', sortExpression }: CursorPaginateOptions<T> = {},
 ): Promise<CursorPage<T>> {
   const limit = Math.min(Math.max(dto.limit ?? DEFAULT_PAGE_LIMIT, 1), MAX_PAGE_LIMIT);
   const backward = dto.direction === 'prev';
   const alias = qb.alias;
-  const col = `${alias}.${sortField}`;
+  const col = sortExpression ? sortExpression.sql : `${alias}.${sortField}`;
   const idCol = `${alias}.id`;
   // When paging backwards, flip the sort so we fetch rows nearest the cursor, then reverse.
   const effectiveOrder = backward ? (order === 'ASC' ? 'DESC' : 'ASC') : order;
@@ -36,13 +44,13 @@ export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
 
   if (dto.cursor) {
     const { v, id } = decodeCursor(dto.cursor);
-    const isDate = sortField.toLowerCase().endsWith('at');
+    const isDate = !sortExpression && sortField.toLowerCase().endsWith('at');
     const value = isDate ? new Date(v) : v;
     // Cursors are client-supplied; reject values the database could not compare.
     if (
       !isUUID(id) ||
       (isDate && Number.isNaN((value as Date).getTime())) ||
-      (sortField === 'id' && !isUUID(v))
+      (!sortExpression && sortField === 'id' && !isUUID(v))
     ) {
       throw new BadRequestException('Invalid pagination cursor');
     }
@@ -52,7 +60,12 @@ export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
     });
   }
 
-  qb.orderBy(col, effectiveOrder).addOrderBy(idCol, effectiveOrder).take(limit + 1);
+  qb.orderBy(col, effectiveOrder).addOrderBy(idCol, effectiveOrder);
+  if (sortExpression) {
+    qb.limit(limit + 1);
+  } else {
+    qb.take(limit + 1);
+  }
 
   const rows = await qb.getMany();
   const hasMore = rows.length > limit;
@@ -61,7 +74,7 @@ export async function cursorPaginate<T extends ObjectLiteral & { id: string }>(
 
   const toCursor = (row?: T) => {
     if (!row) return null;
-    const raw = row[sortField];
+    const raw = sortExpression ? sortExpression.value(row) : row[sortField];
     return encodeCursor({ v: raw instanceof Date ? raw.toISOString() : raw, id: row.id });
   };
 

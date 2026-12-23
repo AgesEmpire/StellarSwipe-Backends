@@ -127,6 +127,10 @@ export class User {
   })
   locationSource?: LocationSource;
 
+  /** Profile boost window end; the user ranks first in discovery while this is in the future. */
+  @Column({ name: 'boosted_until', type: 'timestamptz', nullable: true })
+  boostedUntil?: Date | null;
+
   @CreateDateColumn()
   createdAt!: Date;
 

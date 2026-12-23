@@ -25,6 +25,9 @@ import { computeProfileCompletion, ProfileCompletion } from './profile-completio
 
 export type LocationSource = 'manual' | 'ip';
 
+/** Length of one profile boost; activating again while boosted adds this much. */
+export const PROFILE_BOOST_DURATION_MINUTES = 30;
+
 /**
  * Fields a user is allowed to change on their own profile. Anything not
  * listed here (role, isActive, isVerified, permissions, walletAddress,
@@ -446,6 +449,31 @@ export class UsersService {
     async updateLastLogin(walletAddress: string): Promise<void> {
         const user = await this.findByWalletAddress(walletAddress);
         await this.userRepository.update(user.id, { lastLoginAt: new Date() });
+    }
+
+    /**
+     * Starts a profile boost, or extends the running one by the boost duration.
+     * Done in a single UPDATE so concurrent activations each add their full
+     * window instead of overwriting one another.
+     */
+    async activateBoost(userId: string): Promise<Date> {
+        const result = await this.userRepository
+            .createQueryBuilder()
+            .update(User)
+            .set({
+                boostedUntil: () =>
+                    `GREATEST(COALESCE("boosted_until", now()), now()) + interval '${PROFILE_BOOST_DURATION_MINUTES} minutes'`,
+            })
+            .where('id = :userId', { userId })
+            .andWhere('"deletedAt" IS NULL')
+            .returning('"boosted_until"')
+            .execute();
+
+        const row = result.raw[0] as { boosted_until: Date } | undefined;
+        if (!row) {
+            throw new NotFoundException('User not found');
+        }
+        return row.boosted_until;
     }
 
     /**

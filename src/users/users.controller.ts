@@ -83,6 +83,13 @@ export class UsersController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('users/me/boost')
+  async activateBoost(@Req() req: any) {
+    const boostedUntil = await this.usersService.activateBoost(req.user.id);
+    return { boostedUntil };
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Post('payments/checkout')
   async createCheckoutSession(@Req() req: any, @Body() body: { priceId?: string }) {
     const priceId = body?.priceId ?? process.env.STRIPE_PREMIUM_PRICE_ID;
