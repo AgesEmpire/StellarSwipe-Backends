@@ -57,6 +57,19 @@ export class AuthController {
         return this.authService.register(dto, ref);
     }
 
+    @Get('verify-email')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Confirm email address using the token from the verification email' })
+    @ApiResponse({ status: 200, description: 'Email address marked as verified' })
+    @ApiResponse({ status: 400, description: 'Token is missing, invalid, or expired' })
+    @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60 })
+    async verifyEmail(@Query('token') token?: string) {
+        if (!token) {
+            throw new BadRequestException('token is required');
+        }
+        return this.authService.verifyEmail(token);
+    }
+
     @Post('login')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Log in with email and password' })
