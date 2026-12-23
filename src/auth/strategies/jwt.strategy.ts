@@ -71,7 +71,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         if (error instanceof NotFoundException) return null;
         throw error;
       });
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.isBanned) {
       throw new UnauthorizedException('User is inactive or not found');
     }
 
