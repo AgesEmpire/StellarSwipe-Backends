@@ -10,6 +10,8 @@ import { SignalModerationQueryDto, RemoveSignalDto } from './dto/signal-moderati
 import { AdjustBalanceDto } from './balance/adjust-balance.dto';
 import { AccountBalance } from './balance/account-balance.entity';
 import { BalanceAdjustment } from './balance/balance-adjustment.entity';
+import { EncryptedColumnTransformer } from '../security/encrypted-column.transformer';
+import { normalizeEmailForLookup } from '../users/normalize-email';
 
 @Injectable()
 export class AdminManagementService {
@@ -28,8 +30,14 @@ export class AdminManagementService {
         const qb = this.userRepository.createQueryBuilder('user');
 
         if (query.search) {
-            qb.andWhere('(user.username ILIKE :search OR user.email ILIKE :search)', {
+            // `email` is encrypted at rest, so it can't be matched with ILIKE.
+            // Email search is exact-match via the blind index instead.
+            const emailHashes = EncryptedColumnTransformer.blindIndexes(
+                normalizeEmailForLookup(query.search),
+            );
+            qb.andWhere('(user.username ILIKE :search OR user.emailHash IN (:...emailHashes))', {
                 search: `%${query.search}%`,
+                emailHashes,
             });
         }
 
@@ -101,6 +109,36 @@ export class AdminManagementService {
 
         // Reinstated users should become searchable again.
         this.eventEmitter.emit('provider.updated', user);
+
+        return user;
+    }
+
+    async toggleUserBan(adminId: string, userId: string) {
+        if (adminId === userId) {
+            throw new BadRequestException('Admins cannot ban themselves');
+        }
+
+        const user = await this.getUserById(userId);
+        const banned = !user.isBanned;
+
+        await this.userRepository.update(userId, { isBanned: banned });
+        user.isBanned = banned;
+
+        // Ban and unban reuse the suspend/reinstate audit actions, as updateReport already does for bans.
+        await this.logAdminAction(
+            adminId,
+            banned ? AuditAction.USER_SUSPENDED : AuditAction.USER_REINSTATED,
+            'User',
+            userId,
+            { banned },
+        );
+
+        if (banned) {
+            // Banned users shouldn't surface in provider search results.
+            this.eventEmitter.emit('provider.deleted', userId);
+        } else {
+            this.eventEmitter.emit('provider.updated', user);
+        }
 
         return user;
     }

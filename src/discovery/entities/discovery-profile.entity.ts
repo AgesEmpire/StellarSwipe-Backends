@@ -10,6 +10,12 @@ import {
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 
+export const MIN_AGE = 18;
+export const MAX_AGE = 120;
+
+export const DISCOVERY_GENDERS = ['female', 'male', 'non_binary'] as const;
+export type DiscoveryGender = (typeof DISCOVERY_GENDERS)[number];
+
 /** Canonical form of an interest, used for both storage and filtering. */
 export function normalizeInterest(interest: string): string {
   return interest.trim().toLowerCase();
@@ -52,6 +58,10 @@ export class DiscoveryProfile {
     },
   })
   interests!: string[];
+
+  /** Null means the profile has not declared a gender and matches no gender filter. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  gender?: DiscoveryGender | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })
   createdAt!: Date;

@@ -3,6 +3,16 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NotificationPreference } from './entities/notification-preference.entity';
 import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
+import { UpdateTypePreferencesDto } from './dto/type-preferences.dto';
+
+/** Notification types a user can opt out of entirely (all channels). */
+export type TypeToggle = 'matches' | 'messages' | 'promotions';
+
+export interface TypePreferencesResponse {
+  matches: boolean;
+  messages: boolean;
+  promotions: boolean;
+}
 
 export interface PreferenceChannel {
   email: boolean;
@@ -304,6 +314,44 @@ export class PreferencesService {
   async findPreferencesDueForDigest(at: Date = new Date()): Promise<NotificationPreference[]> {
     const candidates = await this.preferenceRepository.find({ where: { digestEnabled: true } });
     return candidates.filter((preference) => this.isDigestDue(preference, at));
+  }
+
+  async getTypePreferences(userId: string): Promise<TypePreferencesResponse> {
+    const preference = await this.findOrCreate(userId);
+    return this.typeToggleMap(preference);
+  }
+
+  /**
+   * Only provided fields are changed; omitted fields keep their current value.
+   */
+  async updateTypePreferences(
+    userId: string,
+    dto: UpdateTypePreferencesDto,
+  ): Promise<TypePreferencesResponse> {
+    const preference = await this.findOrCreate(userId);
+
+    if (dto.matches !== undefined) preference.matchesEnabled = dto.matches;
+    if (dto.messages !== undefined) preference.messagesEnabled = dto.messages;
+    if (dto.promotions !== undefined) preference.promotionsEnabled = dto.promotions;
+
+    const saved = await this.preferenceRepository.save(preference);
+    return this.typeToggleMap(saved);
+  }
+
+  /**
+   * Whether a user has opted in to a notification type. Call before dispatch.
+   */
+  async isTypeEnabled(userId: string, toggle: TypeToggle): Promise<boolean> {
+    const preference = await this.findOrCreate(userId);
+    return this.typeToggleMap(preference)[toggle];
+  }
+
+  private typeToggleMap(preference: NotificationPreference): TypePreferencesResponse {
+    return {
+      matches: preference.matchesEnabled,
+      messages: preference.messagesEnabled,
+      promotions: preference.promotionsEnabled,
+    };
   }
 
   private toMinutes(hhmm: string): number {

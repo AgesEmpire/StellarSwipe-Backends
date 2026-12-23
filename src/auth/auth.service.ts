@@ -3,6 +3,7 @@ import {
   Logger,
   Inject,
   Optional,
+  BadRequestException,
   UnauthorizedException,
   NotFoundException,
   ForbiddenException,
@@ -26,6 +27,7 @@ import { EmailService } from '../email/email.service';
 import { PasswordHasherService } from './password/password-hasher.service';
 import { User } from '../users/entities/user.entity';
 import { TwoFactorService } from './two-factor/two-factor.service';
+import { RefreshTokenService } from './refresh-token/refresh-token.service';
 import { UserProfileDto } from '../users/dto/user-profile.dto';
 import { Request } from 'express';
 import { randomBytes } from 'crypto';
@@ -51,6 +53,18 @@ export class AuthService {
   private static readonly REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
   private static readonly REFRESH_TOKEN_CACHE_PREFIX = 'auth:refresh:';
 
+  // Email verification tokens (#1721). The distinct `type` and `aud` claims
+  // stop these JWTs being accepted as access or refresh tokens.
+  private static readonly EMAIL_VERIFICATION_TTL_SECONDS = 24 * 60 * 60;
+  private static readonly EMAIL_VERIFICATION_TYPE = 'email-verification';
+  private static readonly EMAIL_VERIFICATION_AUDIENCE = 'email-verification';
+
+  // Password reset tokens are single-use and expire after 15 minutes (#1722).
+  private static readonly PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
+  private static readonly PASSWORD_RESET_CACHE_PREFIX = 'pwd_reset:';
+  private static readonly FORGOT_PASSWORD_MESSAGE =
+    'If this email is registered, you will receive a reset link.';
+
   private readonly logger = new Logger(AuthService.name);
   private readonly passwordHasher: PasswordHasherService;
 
@@ -65,6 +79,7 @@ export class AuthService {
     private walletChallenges: WalletChallengeService,
     @Optional() passwordHasher?: PasswordHasherService,
     @Optional() private twoFactorService?: TwoFactorService,
+    @Optional() private refreshTokenService?: RefreshTokenService,
   ) {
     this.passwordHasher = passwordHasher ?? new PasswordHasherService();
   }
@@ -198,7 +213,83 @@ export class AuthService {
       );
     }
 
+    await this.sendVerificationEmail(user.id, dto.email, dto.name);
+
     return UserProfileDto.from(user);
+  }
+
+  /**
+   * Emails a signed, short-lived link that confirms ownership of the address.
+   * Delivery failures are logged, not thrown, so the account is still created.
+   */
+  private async sendVerificationEmail(
+    userId: string,
+    email: string,
+    name: string,
+  ): Promise<void> {
+    try {
+      const token = await this.jwtService.signAsync(
+        { sub: userId, type: AuthService.EMAIL_VERIFICATION_TYPE },
+        {
+          expiresIn: AuthService.EMAIL_VERIFICATION_TTL_SECONDS,
+          audience: AuthService.EMAIL_VERIFICATION_AUDIENCE,
+        },
+      );
+      const baseUrl = process.env.APP_URL ?? 'https://stellarswipe.io';
+
+      await this.emailService.sendEmail({
+        to: email,
+        subject: 'Verify your StellarSwipe email',
+        template: 'verify-email',
+        variables: {
+          name,
+          link: `${baseUrl}/auth/verify-email?token=${encodeURIComponent(token)}`,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to send verification email: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Confirms a user's email address from the token emailed at registration.
+   * Expired, malformed, or mis-scoped tokens are rejected with a 400. Repeat
+   * use on an already verified account succeeds.
+   */
+  async verifyEmail(token: string): Promise<{ message: string }> {
+    let payload: JwtPayload & { type?: string };
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload & { type?: string }>(
+        token,
+        { audience: AuthService.EMAIL_VERIFICATION_AUDIENCE },
+      );
+    } catch (error) {
+      if ((error as Error).name === 'TokenExpiredError') {
+        throw new BadRequestException('Verification link has expired');
+      }
+      throw new BadRequestException('Invalid verification token');
+    }
+
+    if (payload.type !== AuthService.EMAIL_VERIFICATION_TYPE || !payload.sub) {
+      throw new BadRequestException('Invalid verification token');
+    }
+
+    const user = await this.usersService.findById(payload.sub).catch((error) => {
+      if (error instanceof NotFoundException) return null;
+      throw error;
+    });
+    if (!user) {
+      throw new BadRequestException('Invalid verification token');
+    }
+
+    if (user.emailVerified) {
+      return { message: 'Email already verified' };
+    }
+
+    await this.usersService.markEmailVerified(user.id);
+    return { message: 'Email verified successfully' };
   }
 
   /**
@@ -589,141 +680,72 @@ export class AuthService {
   }
 
   /**
-   * Starts a password reset. A reset token is stored in cache for one hour
-   * and emailed only when the account exists. The response is uniform and
-   * padded to a minimum duration so timing cannot reveal account existence.
+   * Starts a password reset. A single-use token is cached for 15 minutes and
+   * mailed to the account. Unknown emails return the same message without
+   * sending anything; the controller also normalises timing and errors.
    */
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
-    const { email } = dto;
-    const startedAt = Date.now();
+    const response = { message: AuthService.FORGOT_PASSWORD_MESSAGE };
 
-    let user: User | null = null;
+    let user: User;
     try {
-      user = await this.usersService.findByEmail(email);
+      user = await this.usersService.findByEmail(dto.email);
     } catch (error) {
-      if (!(error instanceof NotFoundException)) {
-        throw error;
-      }
+      if (error instanceof NotFoundException) return response;
+      throw error;
     }
 
-    if (user) {
-      const token = randomBytes(32).toString('hex');
-      await this.cacheManager.set(`pwd_reset:${token}`, user.id, 3600000);
+    const token = randomBytes(32).toString('hex');
+    await this.cacheManager.set(
+      `${AuthService.PASSWORD_RESET_CACHE_PREFIX}${token}`,
+      user.id,
+      AuthService.PASSWORD_RESET_TTL_MS,
+    );
+
+    const appUrl = process.env.APP_URL ?? 'https://stellarswipe.com';
+    try {
       await this.emailService.sendEmail({
-        to: email,
+        to: dto.email,
         subject: 'Password Reset Request',
         template: 'password-reset',
         variables: {
-          name: user.displayName || user.username,
-          link: `https://stellarswipe.com/reset-password?token=${token}`,
+          name: user.displayName ?? user.username,
+          link: `${appUrl}/reset-password?token=${token}`,
         },
       });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to send password reset email: ${(error as Error).message}`,
+      );
     }
 
-    await this.padToMinimumDuration(
-      startedAt,
-      AuthService.FORGOT_PASSWORD_RESPONSE_FLOOR_MS,
-    );
-
-    return { message: 'If this email is registered, you will receive a reset link.' };
+    return response;
   }
 
-  private async padToMinimumDuration(startedAt: number, floorMs: number): Promise<void> {
-    const remaining = floorMs - (Date.now() - startedAt);
-    if (remaining > 0) {
-      await new Promise((resolve) => setTimeout(resolve, remaining));
-    }
-  }
-
+  /**
+   * Sets a new password using a reset token from {@link forgotPassword}.
+   * The token is consumed on success, and every session and refresh token for
+   * the user is revoked so existing logins stop working.
+   */
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
-    const { token, newPassword } = dto;
-
-    const userId = await this.cacheManager.get<string>(`pwd_reset:${token}`);
+    const key = `${AuthService.PASSWORD_RESET_CACHE_PREFIX}${dto.token}`;
+    const userId = await this.cacheManager.get<string>(key);
     if (!userId) {
       throw new UnauthorizedException('Invalid or expired reset token');
     }
 
-    const hashedPassword = await this.passwordHasher.hash(newPassword);
-    await this.usersService.updatePassword(userId, hashedPassword);
-    await this.cacheManager.del(`pwd_reset:${token}`);
-
-    return { message: 'Password has been successfully reset' };
-  }
-
-  async unlockAccount(publicKey: string): Promise<{ message: string }> {
-    await this.cacheManager.del(`auth_lockout:${publicKey}`);
-    await this.cacheManager.del(`auth_failed_attempts:${publicKey}`);
-
-    await this.authAuditService
-      .logAuthEvent?.({
-        action: AuditAction.ACCOUNT_UNLOCKED,
-        endpoint: '/auth/unlock',
-        method: 'POST',
-        status: AuditStatus.SUCCESS,
-        metadata: { publicKey },
-      })
-      .catch(() => undefined);
-
-    return { message: 'Account unlocked' };
-  }
-
-  /**
-   * Audits and counts a challenge rejection and returns the client-facing
-   * error. Specific reasons go to the audit log only; clients get one of two
-   * generic messages.
-   */
-  private async rejectVerification(
-    publicKey: string,
-    error: unknown,
-    req?: Request,
-  ): Promise<Error> {
-    if (!(error instanceof WalletChallengeRejectedError)) return error as Error;
-
-    if (req)
-      await this.authAuditService.logLoginFailed(
-        req,
-        `Challenge rejected: ${error.reason}`,
-      );
-    await this.recordFailedAttempt(publicKey);
-
-    if (error.reason === 'network_mismatch') {
-      return new UnauthorizedException(
-        'Challenge was not issued for this Stellar network. Request a new challenge on the correct network.',
-      );
-    }
-    return new UnauthorizedException(
-      'Challenge expired, already used, or not found. Please request a new challenge.',
-    );
-  }
-
-  private async isAccountLocked(publicKey: string): Promise<boolean> {
-    const locked = await this.cacheManager.get<boolean>(
-      `auth_lockout:${publicKey}`,
-    );
-    return locked === true;
-  }
-
-  private async recordFailedAttempt(publicKey: string): Promise<void> {
-    const key = `auth_failed_attempts:${publicKey}`;
-    const attempts = (await this.cacheManager.get<number>(key)) ?? 0;
-    const next = attempts + 1;
-
-    await this.cacheManager.set(
-      key,
-      next,
-      AuthService.FAILED_ATTEMPTS_WINDOW_MS,
+    await this.usersService.updatePassword(
+      userId,
+      await this.passwordHasher.hash(dto.newPassword),
     );
 
-    if (next >= AuthService.MAX_FAILED_ATTEMPTS) {
-      await this.cacheManager.set(
-        `auth_lockout:${publicKey}`,
-        true,
-        AuthService.LOCKOUT_DURATION_MS,
-      );
-    }
-  }
+    // Revoke before deleting the token: if revocation fails, the token stays
+    // usable so the user can retry, and the password update is idempotent.
+    await this.sessionManager.deleteAllUserSessions(userId);
+    this.refreshTokenService?.revokeAllForUser(userId);
+    await this.cacheManager.del(key);
 
-  private async resetFailedAttempts(publicKey: string): Promise<void> {
-    await this.cacheManager.del(`auth_failed_attempts:${publicKey}`);
+    this.logger.log(`Password reset completed for user ${userId}`);
+    return { message: 'Password successfully reset. Please log in again.' };
   }
 }

@@ -18,6 +18,8 @@ import { TwoFactorService } from './two-factor/two-factor.service';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { GoogleOauthService } from './social/google-oauth.service';
 import { GoogleAuthController } from './social/google-auth.controller';
+import { AppleOauthService } from './social/apple-oauth.service';
+import { AppleAuthController } from './social/apple-auth.controller';
 import { TwoFactorController } from './two-factor/two-factor.controller';
 import { RecoveryCodeService } from './two-factor/recovery-code.service';
 import { AuthAuditService } from './auth-audit.service';
@@ -73,12 +75,14 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
     TwoFactorController,
     WebauthnController,
     GoogleAuthController,
+    AppleAuthController,
   ],
   providers: [
     AuthService,
     JwtStrategy,
     GoogleStrategy,
     GoogleOauthService,
+    AppleOauthService,
     JwtAuthGuard,
     WsJwtAuthGuard,
     TwitterOauthService,
@@ -114,8 +118,5 @@ import { WalletChallengeCleanupService } from './wallet-challenge/wallet-challen
     PasswordHasherService,
     WalletChallengeService,
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService],
 })
 export class AuthModule {}
