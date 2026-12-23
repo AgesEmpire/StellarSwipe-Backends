@@ -1,7 +1,23 @@
-import { Controller, Get, Post, Delete, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  Req,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  BadRequestException,
+  ParseUUIDPipe,
+  UseGuards,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PendingDeletionRestoreGuard } from '../auth/guards/pending-deletion-restore.guard';
+import { RolesGuard } from '../authorization/guards/roles.guard';
+import { Roles } from '../authorization/decorators/roles.decorator';
 import { UserProfileDto } from './dto/user-profile.dto';
 import Stripe from 'stripe';
 
@@ -47,6 +63,23 @@ export class UsersController {
   async restoreMyAccount(@Req() req: any) {
     await this.usersService.restoreAccount(req.user.id);
     return { restored: true };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('users/me')
+  @HttpCode(HttpStatus.OK)
+  async deleteMyAccount(@Req() req: any) {
+    await this.usersService.softDelete(req.user.id);
+    return { message: 'Account deactivated' };
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Post('users/:id/restore')
+  @HttpCode(HttpStatus.OK)
+  async restoreUser(@Param('id', ParseUUIDPipe) id: string) {
+    await this.usersService.restore(id);
+    return { message: 'Account reactivated' };
   }
 
   @UseGuards(JwtAuthGuard)
