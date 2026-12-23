@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UserProfileDto } from './dto/user-profile.dto';
 import Stripe from 'stripe';
 
 @Controller()
@@ -11,6 +12,14 @@ export class UsersController {
     this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
       apiVersion: '2023-10-16',
     });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/me')
+  async getMyProfile(@Req() req: any) {
+    const user = await this.usersService.findById(req.user.id);
+    const profileCompletion = await this.usersService.getProfileCompletion(user);
+    return { ...UserProfileDto.from(user), profileCompletion };
   }
 
   @UseGuards(JwtAuthGuard)
