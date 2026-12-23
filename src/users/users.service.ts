@@ -18,6 +18,9 @@ import { restoreOrThrow } from '../common/services/soft-delete.helper';
 import { EncryptedColumnTransformer } from '../security/encrypted-column.transformer';
 import { normalizeEmailForLookup } from './normalize-email';
 import { CacheInvalidationService } from '../cache/cache-invalidation.service';
+import { UserInterest } from '../interests/entities/user-interest.entity';
+import { UserPhoto } from '../user-photos/entities/user-photo.entity';
+import { computeProfileCompletion, ProfileCompletion } from './profile-completion';
 
 export type LocationSource = 'manual' | 'ip';
 
@@ -364,6 +367,26 @@ export class UsersService {
         }
 
         return this.findById(user.id);
+    }
+
+    /**
+     * Computed on every call rather than stored, so the score always reflects
+     * the current avatar, bio, interests, location and photos.
+     */
+    async getProfileCompletion(user: User): Promise<ProfileCompletion> {
+        const [interestCount, photoCount] = await Promise.all([
+            this.userRepository.manager.count(UserInterest, { where: { userId: user.id } }),
+            this.userRepository.manager.count(UserPhoto, { where: { userId: user.id } }),
+        ]);
+
+        // IP-derived locations are guesses the user never entered, so they don't count.
+        return computeProfileCompletion({
+            avatar: Boolean(user.avatarUrl?.trim()),
+            bio: Boolean(user.bio?.trim()),
+            interests: interestCount > 0,
+            location: user.locationSource === 'manual' && Boolean(user.location),
+            photos: photoCount > 0,
+        });
     }
 
     async updatePreferences(
