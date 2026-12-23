@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,6 +14,7 @@ import { Match } from '../matches/entities/match.entity';
 import { User } from '../users/entities/user.entity';
 import { CreateSwipeDto } from './dto/create-swipe.dto';
 import { Swipe, SwipeDirection } from './entities/swipe.entity';
+import { SwipeUndoSession } from './entities/swipe-undo-session.entity';
 
 export interface SwipeResult {
   id: string;
@@ -22,6 +24,11 @@ export interface SwipeResult {
   createdAt: Date;
   matched: boolean;
   matchId: string | null;
+}
+
+export interface UndoSwipeResult {
+  undoneSwipeId: string;
+  targetId: string;
 }
 
 const PG_UNIQUE_VIOLATION = '23505';
@@ -86,6 +93,63 @@ export class SwipesService {
       matched: match !== null,
       matchId: match?.id ?? null,
     };
+  }
+
+  /**
+   * Deletes the user's most recent swipe. Allowed once per session, and never
+   * for a swipe whose pair has been matched. The session claim is written first
+   * inside the transaction, so any rejection below rolls it back.
+   */
+  async undoLast(swiperId: string, sessionId: string | undefined): Promise<UndoSwipeResult> {
+    if (!sessionId) {
+      throw new ForbiddenException('Undo requires an authenticated session');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      // Serialize undos per user so two sessions cannot both target the same swipe.
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `swipe-undo:${swiperId}`,
+      ]);
+
+      await this.consumeUndo(manager, swiperId, sessionId);
+
+      const latest = await manager.findOne(Swipe, {
+        where: { swiperId },
+        order: { createdAt: 'DESC' },
+      });
+      if (!latest) {
+        throw new NotFoundException('No swipe to undo');
+      }
+
+      // Same pair lock as create(), so an undo cannot race a match being formed.
+      const [userAId, userBId] = [swiperId, latest.targetId].sort();
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `swipe:${userAId}:${userBId}`,
+      ]);
+
+      if (await manager.existsBy(Match, { userAId, userBId })) {
+        throw new ConflictException('Cannot undo a swipe that resulted in a match');
+      }
+
+      await manager.delete(Swipe, { id: latest.id });
+
+      return { undoneSwipeId: latest.id, targetId: latest.targetId };
+    });
+  }
+
+  private async consumeUndo(
+    manager: EntityManager,
+    userId: string,
+    sessionId: string,
+  ): Promise<void> {
+    try {
+      await manager.save(manager.create(SwipeUndoSession, { sessionId, userId }));
+    } catch (error) {
+      if ((error as { code?: string })?.code === PG_UNIQUE_VIOLATION) {
+        throw new ForbiddenException('Undo has already been used in this session');
+      }
+      throw error;
+    }
   }
 
   private async insertSwipe(
