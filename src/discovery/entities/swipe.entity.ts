@@ -9,6 +9,7 @@ import {
 export enum SwipeDirection {
   LIKE = 'like',
   DISLIKE = 'dislike',
+  SUPER_LIKE = 'super_like',
 }
 
 /** A like or dislike by one user on another; at most one per pair. */

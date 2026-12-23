@@ -13,6 +13,7 @@ import { User } from '../../users/entities/user.entity';
 export enum SwipeDirection {
   LIKE = 'like',
   DISLIKE = 'dislike',
+  SUPER_LIKE = 'super_like',
 }
 
 @Entity('swipes')

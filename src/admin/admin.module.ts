@@ -20,6 +20,7 @@ import { BalanceAdjustment } from './balance/balance-adjustment.entity';
 import { AdminAccessGuard } from './access-control/admin-access.guard';
 import { AdminAccessPolicyService } from './access-control/admin-access-policy.service';
 import { AchievementPreviewService } from './achievement-preview.service';
+import { AdminStatsService } from './admin-stats.service';
 import { Trade } from '../trades/entities/trade.entity';
 
 @Module({
@@ -46,6 +47,7 @@ import { Trade } from '../trades/entities/trade.entity';
         PermissionAuditService,
         AdminAccessPolicyService,
         AchievementPreviewService,
+        AdminStatsService,
         {
             provide: APP_GUARD,
             useClass: AdminAccessGuard,
