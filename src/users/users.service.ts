@@ -290,6 +290,11 @@ export class UsersService {
         await this.userRepository.update({ id: userId }, { password: passwordHash });
     }
 
+    /** Marks the user's email address as verified (#1721). */
+    async markEmailVerified(userId: string): Promise<void> {
+        await this.userRepository.update({ id: userId }, { emailVerified: true });
+    }
+
     /**
      * Compare-and-set password write: only replaces the hash if it still
      * equals `expectedHash`, so a background rehash can never overwrite a
