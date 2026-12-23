@@ -64,8 +64,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       if (!session) throw new UnauthorizedException('Session has been revoked');
     }
 
-    const user = await this.usersService.findByIdIncludingDeleted(payload.sub);
-    if (!user || !user.isActive) {
+    // findById throws NotFound for deleted accounts; that must surface as 401.
+    const user = await this.usersService
+      .findById(payload.sub)
+      .catch((error) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
+    if (!user || !user.isActive || user.isBanned) {
       throw new UnauthorizedException('User is inactive or not found');
     }
 

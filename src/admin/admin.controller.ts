@@ -50,6 +50,13 @@ export class AdminController {
         return this.adminService.getUserById(id);
     }
 
+    @Patch('users/:id/ban')
+    @ApiOperation({ summary: 'Toggle a user\'s banned status (banned users cannot authenticate)' })
+    @ApiParam({ name: 'id', description: 'User ID' })
+    async toggleUserBan(@Request() req: any, @Param('id') id: string) {
+        return this.adminService.toggleUserBan(req.user.id, id);
+    }
+
     @Put('users/:id/suspend')
     @UseGuards(FeatureFlagGuard)
     @RequireFlag('admin.user-suspension')

@@ -76,6 +76,10 @@ export class User {
   @Column({ default: true })
   isActive!: boolean;
 
+  /** Set by admins via `PATCH /admin/users/:id/ban`. Banned users fail JWT auth. */
+  @Column({ default: false })
+  isBanned!: boolean;
+
   @Column({ name: 'email_verified', default: false })
   emailVerified!: boolean;
 
