@@ -136,6 +136,10 @@ export class User {
   @DeleteDateColumn()
   deletedAt?: Date;
 
+  /** When a soft-deleted account becomes eligible for permanent removal. */
+  @Column({ type: 'timestamp', nullable: true })
+  scheduledDeletionAt?: Date | null;
+
   @OneToMany(() => Signal, (signal) => signal.provider)
   signals!: Signal[];
 

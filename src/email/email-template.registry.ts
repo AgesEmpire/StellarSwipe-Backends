@@ -28,6 +28,18 @@ export class EmailTemplateRegistry implements OnModuleInit {
       variables: ['name', 'link'],
     });
 
+    this.engine.register('verify-email', 'en', {
+      subject: 'Verify your StellarSwipe email',
+      html: `
+        <h1>Verify your email</h1>
+        <p>Hi {{name}},</p>
+        <p>Please confirm your email address by clicking the link below. This link expires in 24 hours.</p>
+        <a href="{{link}}">Verify Email</a>
+        <p>If you didn't create a StellarSwipe account, you can ignore this email.</p>
+      `,
+      variables: ['name', 'link'],
+    });
+
     this.engine.register('trade-executed', 'en', {
       subject: 'Trade Executed: {{baseAsset}}/{{counterAsset}}',
       html: `

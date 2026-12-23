@@ -1,6 +1,5 @@
 import {
   Injectable,
-  NotFoundException,
   UnauthorizedException,
   InternalServerErrorException,
 } from '@nestjs/common';
@@ -40,13 +39,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         'fallback_secret_do_not_use_in_prod',
       issuer,
       audience,
+      passReqToCallback: true,
     });
 
     this.expectedIssuer = issuer;
     this.expectedAudience = audience;
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(req: { allowPendingDeletion?: boolean }, payload: JwtPayload) {
     if (!payload.sub) throw new UnauthorizedException();
 
     // Reject tokens with missing or mismatched issuer/audience claims so that
@@ -73,6 +73,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       });
     if (!user || !user.isActive || user.isBanned) {
       throw new UnauthorizedException('User is inactive or not found');
+    }
+
+    // Soft-deleted accounts are only usable inside the grace period, and only by
+    // the restore endpoint (which sets allowPendingDeletion). Everything else is 401.
+    if (user.deletedAt) {
+      const restorable =
+        req?.allowPendingDeletion === true &&
+        !!user.scheduledDeletionAt &&
+        user.scheduledDeletionAt > new Date();
+      if (!restorable) {
+        throw new UnauthorizedException('User is inactive or not found');
+      }
     }
 
     return {
