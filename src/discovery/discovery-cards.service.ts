@@ -2,13 +2,13 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { differenceInYears, parseISO } from 'date-fns';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { cursorPaginate } from '../common/pagination/cursor-paginate';
 import { CursorPage } from '../common/pagination/cursor-pagination.dto';
 import { decodeCursor } from '../common/pagination/cursor.util';
 import { DiscoveryCardsQueryDto } from './dto/discovery-cards-query.dto';
 import { DiscoveryProfile } from './entities/discovery-profile.entity';
-import { Swipe } from './entities/swipe.entity';
+import { Swipe, SwipeDirection } from './entities/swipe.entity';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -25,6 +25,8 @@ export interface DiscoveryCard {
   bio: string | null;
   age: number;
   interests: string[];
+  /** True when this candidate has super liked the viewer. */
+  superLikedYou: boolean;
 }
 
 @Injectable()
@@ -32,6 +34,8 @@ export class DiscoveryCardsService {
   constructor(
     @InjectRepository(DiscoveryProfile)
     private readonly profileRepository: Repository<DiscoveryProfile>,
+    @InjectRepository(Swipe)
+    private readonly swipeRepository: Repository<Swipe>,
   ) {}
 
   /**
@@ -87,7 +91,28 @@ export class DiscoveryCardsService {
     }
 
     const page = await cursorPaginate(qb, query, { sortField: 'id', order: 'ASC' });
-    return { data: page.data.map((profile) => this.toCard(profile)), meta: page.meta };
+    const superLikers = await this.findSuperLikers(
+      userId,
+      page.data.map((profile) => profile.userId),
+    );
+    return {
+      data: page.data.map((profile) => this.toCard(profile, superLikers.has(profile.userId))),
+      meta: page.meta,
+    };
+  }
+
+  /** Which of the candidates have super liked the viewer, in one query for the page. */
+  private async findSuperLikers(userId: string, candidateIds: string[]): Promise<Set<string>> {
+    if (candidateIds.length === 0) return new Set();
+    const swipes = await this.swipeRepository.find({
+      select: { swiperId: true },
+      where: {
+        swiperId: In(candidateIds),
+        targetId: userId,
+        direction: SwipeDirection.SUPER_LIKE,
+      },
+    });
+    return new Set(swipes.map((swipe) => swipe.swiperId));
   }
 
   private async getLocation(
@@ -110,7 +135,7 @@ export class DiscoveryCardsService {
     }
   }
 
-  private toCard(profile: DiscoveryProfile): DiscoveryCard {
+  private toCard(profile: DiscoveryProfile, superLikedYou: boolean): DiscoveryCard {
     return {
       userId: profile.userId,
       username: profile.user.username,
@@ -118,6 +143,7 @@ export class DiscoveryCardsService {
       bio: profile.user.bio ?? null,
       age: differenceInYears(new Date(), parseISO(profile.birthDate)),
       interests: profile.interests,
+      superLikedYou,
     };
   }
 }
