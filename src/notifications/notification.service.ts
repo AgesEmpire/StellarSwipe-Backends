@@ -8,6 +8,7 @@ import {
   NotificationChannel,
   NotificationPriority,
   NotificationStatus,
+  NotificationType,
   resolveNotificationPriority,
 } from './entities/notification.entity';
 import {
@@ -16,11 +17,18 @@ import {
   cursorPaginate,
 } from '../common/pagination';
 import { SendNotificationDto } from './dto/send-notification.dto';
-import { PreferencesService } from './preferences/preferences.service';
+import { PreferencesService, TypeToggle } from './preferences/preferences.service';
 import { ConsentService } from './consent.service';
 import { ConsentCategory } from './entities/user-consent.entity';
 
 export const NOTIFICATION_QUEUE = 'notifications';
+
+/** Notification types governed by a user-facing opt-out toggle. */
+const TYPE_TOGGLE_BY_NOTIFICATION_TYPE: Partial<Record<string, TypeToggle>> = {
+  [NotificationType.NEW_MATCH]: 'matches',
+  [NotificationType.NEW_MESSAGE]: 'messages',
+  [NotificationType.MARKETING]: 'promotions',
+};
 
 interface NotificationTemplate {
   body: string;
@@ -151,6 +159,10 @@ export class NotificationService implements OnModuleInit {
     eventId: string,
     dto: SendNotificationDto,
   ): Promise<{ notification: Notification; deduplicated: boolean }> {
+    if (await this.isOptedOut(dto.userId, dto.type)) {
+      return { notification: this.suppressedNotification(dto), deduplicated: false };
+    }
+
     const channel = dto.channel ?? NotificationChannel.IN_APP;
     const priority = resolveNotificationPriority(dto.type);
 
@@ -208,6 +220,11 @@ export class NotificationService implements OnModuleInit {
   }
 
   async send(dto: SendNotificationDto): Promise<Notification> {
+    if (await this.isOptedOut(dto.userId, dto.type)) {
+      this.logger.log(`Notification ${dto.type} skipped for user ${dto.userId}: opted out`);
+      return this.suppressedNotification(dto);
+    }
+
     const channel = dto.channel ?? NotificationChannel.IN_APP;
 
     if (channel !== NotificationChannel.IN_APP) {
@@ -319,6 +336,26 @@ export class NotificationService implements OnModuleInit {
       .execute();
 
     return { updated: result.affected ?? 0 };
+  }
+
+  /**
+   * True when the user has opted out of this notification's type. Opted-out
+   * notifications are neither stored nor queued, so they never reach the
+   * inbox, a digest, or a delivery channel.
+   */
+  private async isOptedOut(userId: string, type: string): Promise<boolean> {
+    const toggle = TYPE_TOGGLE_BY_NOTIFICATION_TYPE[type];
+    if (!toggle) return false;
+    return !(await this.preferencesService.isTypeEnabled(userId, toggle));
+  }
+
+  /** Unsaved stand-in returned to callers for an opted-out notification. */
+  private suppressedNotification(dto: SendNotificationDto): Notification {
+    return this.notificationRepository.create({
+      ...dto,
+      channel: NotificationChannel.IN_APP,
+      status: NotificationStatus.SENT,
+    });
   }
 
   private mapTypeToPreference(type: string): 'tradeUpdates' | 'signalPerformance' | 'systemAlerts' | 'marketing' | null {

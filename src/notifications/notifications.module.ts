@@ -13,6 +13,7 @@ import { PreferencesService } from './preferences/preferences.service';
 import { PreferencesController } from './preferences/preferences.controller';
 import { NotificationPreferencesService } from './preferences/notification-preferences.service';
 import { PreferenceController } from './preferences/preference.controller';
+import { UserNotificationPreferencesController } from './preferences/user-notification-preferences.controller';
 import {
   NotificationService,
   NOTIFICATION_QUEUE,
@@ -62,6 +63,7 @@ import { PUSH_QUEUE, PushService } from './push/push.service';
     NotificationController,
     PreferencesController,
     PreferenceController,
+    UserNotificationPreferencesController,
     NotificationTcpController,
     ConsentController,
     DeviceTokenController,

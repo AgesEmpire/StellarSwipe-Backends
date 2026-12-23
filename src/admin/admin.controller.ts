@@ -5,6 +5,7 @@ import { UserManagementQueryDto, SuspendUserDto } from './dto/user-management.dt
 import { SignalModerationQueryDto, RemoveSignalDto } from './dto/signal-moderation.dto';
 import { AdjustBalanceDto } from './balance/adjust-balance.dto';
 import { AdminAnalyticsService } from './analytics/admin-analytics.service';
+import { AdminStatsService } from './admin-stats.service';
 import { AnalyticsQueryDto } from './analytics/dto/analytics-query.dto';
 import { Audit } from '../audit-log/interceptors/audit-logging.interceptor';
 import { AuditAction } from '../audit-log/entities/audit-log.entity';
@@ -31,6 +32,7 @@ export class AdminController {
         private readonly tracingService: TracingService,
         private readonly priorityQueueService: PriorityQueueService,
         private readonly achievementPreviewService: AchievementPreviewService,
+        private readonly adminStatsService: AdminStatsService,
     ) { }
 
     // --- USER MANAGEMENT ---
@@ -46,6 +48,13 @@ export class AdminController {
     @ApiParam({ name: 'id', description: 'User ID' })
     async getUserDetails(@Param('id') id: string) {
         return this.adminService.getUserById(id);
+    }
+
+    @Patch('users/:id/ban')
+    @ApiOperation({ summary: 'Toggle a user\'s banned status (banned users cannot authenticate)' })
+    @ApiParam({ name: 'id', description: 'User ID' })
+    async toggleUserBan(@Request() req: any, @Param('id') id: string) {
+        return this.adminService.toggleUserBan(req.user.id, id);
     }
 
     @Put('users/:id/suspend')
@@ -146,6 +155,12 @@ export class AdminController {
     @ApiOperation({ summary: 'Get platform analytics overview' })
     async getAnalyticsDashboard(@Query() query: AnalyticsQueryDto) {
         return this.analyticsService.getOverview(query);
+    }
+
+    @Get('stats')
+    @ApiOperation({ summary: 'Get platform aggregate stats (users, matches, messages, 30-day signups); cached 5 min' })
+    async getStats() {
+        return this.adminStatsService.getStats();
     }
     // --- QUEUE STATS (Priority Tiers) ---
 

@@ -78,6 +78,14 @@ export class RefreshTokenService {
     }
   }
 
+  /** Revokes every live refresh token issued to `userId` (e.g. after a password reset). */
+  revokeAllForUser(userId: string): void {
+    const now = new Date();
+    for (const token of this.store.values()) {
+      if (token.userId === userId && !token.revokedAt) token.revokedAt = now;
+    }
+  }
+
   get(id: string): RefreshTokenRecord | undefined {
     return this.store.get(id);
   }

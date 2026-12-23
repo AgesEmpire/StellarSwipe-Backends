@@ -8,6 +8,7 @@ export enum SocketEvent {
   NOTIFICATION = 'notification:new',
   CHAT_MESSAGE = 'chat:message',
   CHAT_READ = 'chat:read',
+  CHAT_MESSAGE_DELETED = 'chat:message:deleted',
   TYPING_START = 'typing:start',
   TYPING_STOP = 'typing:stop',
 }

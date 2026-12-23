@@ -43,6 +43,17 @@ export class NotificationPreference {
   @Column({ name: 'marketing_push', default: false })
   marketingPush: boolean;
 
+  // Per-type opt-outs applied to every channel (new matches, chat messages, promotions).
+  // When false, dispatch of that notification type is skipped entirely.
+  @Column({ name: 'matches_enabled', default: true })
+  matchesEnabled: boolean;
+
+  @Column({ name: 'messages_enabled', default: true })
+  messagesEnabled: boolean;
+
+  @Column({ name: 'promotions_enabled', default: true })
+  promotionsEnabled: boolean;
+
   // Quiet hours: suppress non-critical notifications between start and end (HH:mm, in `timezone`)
   @Column({ name: 'quiet_hours_enabled', default: false })
   quietHoursEnabled: boolean;
