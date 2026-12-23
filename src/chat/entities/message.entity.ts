@@ -41,6 +41,15 @@ export class Message {
   })
   createdAt!: Date;
 
+  /** Set when the author deletes the message; the content is replaced with a placeholder. */
+  @Column({
+    name: 'deleted_at',
+    type: 'timestamp with time zone',
+    precision: 3,
+    nullable: true,
+  })
+  deletedAt!: Date | null;
+
   /** When the recipient first opened the conversation with this message in it. */
   @Column({
     name: 'read_at',
