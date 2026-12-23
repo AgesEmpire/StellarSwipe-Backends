@@ -2,19 +2,26 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In, MoreThanOrEqual } from 'typeorm';
 import { MATCH_CREATED_EVENT, MatchCreatedEvent } from '../events/match.events';
 import { Match } from '../matches/entities/match.entity';
 import { User } from '../users/entities/user.entity';
 import { CreateSwipeDto } from './dto/create-swipe.dto';
 import { Swipe, SwipeDirection } from './entities/swipe.entity';
 import { SwipeUndoSession } from './entities/swipe-undo-session.entity';
+
+export const SUPER_LIKE_DAILY_LIMIT = 5;
+
+/** Directions that count as a positive signal towards a mutual match. */
+const POSITIVE_DIRECTIONS = [SwipeDirection.LIKE, SwipeDirection.SUPER_LIKE];
 
 export interface SwipeResult {
   id: string;
@@ -63,14 +70,18 @@ export class SwipesService {
         `swipe:${userAId}:${userBId}`,
       ]);
 
+      if (dto.direction === SwipeDirection.SUPER_LIKE) {
+        await this.assertSuperLikeQuota(manager, swiperId);
+      }
+
       const saved = await this.insertSwipe(manager, swiperId, target.id, dto.direction);
 
       const isMutual =
-        dto.direction === SwipeDirection.LIKE &&
+        POSITIVE_DIRECTIONS.includes(dto.direction) &&
         (await manager.existsBy(Swipe, {
           swiperId: target.id,
           targetId: swiperId,
-          direction: SwipeDirection.LIKE,
+          direction: In(POSITIVE_DIRECTIONS),
         }));
 
       return {
@@ -149,6 +160,38 @@ export class SwipesService {
         throw new ForbiddenException('Undo has already been used in this session');
       }
       throw error;
+    }
+  }
+
+  /**
+   * Counts the user's super likes since midnight UTC. Locks per user, not per
+   * pair, so concurrent super likes to different targets cannot both pass the check.
+   */
+  private async assertSuperLikeQuota(manager: EntityManager, swiperId: string): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `super_like:${swiperId}`,
+    ]);
+
+    const now = new Date();
+    const startOfDay = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const used = await manager.countBy(Swipe, {
+      swiperId,
+      direction: SwipeDirection.SUPER_LIKE,
+      createdAt: MoreThanOrEqual(startOfDay),
+    });
+
+    if (used >= SUPER_LIKE_DAILY_LIMIT) {
+      const resetAt = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          message: `Daily super like limit of ${SUPER_LIKE_DAILY_LIMIT} reached`,
+          resetAt: resetAt.toISOString(),
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
   }
 
