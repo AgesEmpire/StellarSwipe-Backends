@@ -152,9 +152,6 @@ export class AuthService {
     // Successful verification: clear any accumulated failed-attempt count
     await this.resetFailedAttempts(publicKey);
 
-    // 4. Find or create user
-    const user = await this.usersService.findOrCreateByWalletAddress(publicKey);
-
     // 4b. Derive an approximate location from the request IP when the user has
     // not set a manual location yet (#1759).
     await this.applyIpLocationFallback(user, req);
@@ -302,7 +299,7 @@ export class AuthService {
   private async generateUniqueReferralCode(): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = randomBytes(6).toString('hex').toUpperCase();
-      const existing = await this.usersService.findByReferralCode?.(code);
+      const existing = await (this.usersService as any).findByReferralCode?.(code);
       if (!existing) {
         return code;
       }
@@ -316,13 +313,13 @@ export class AuthService {
    * code. Invalid codes are ignored so registration still succeeds.
    */
   private async recordReferral(ref: string, referredUser: User): Promise<void> {
-    const referrer = await this.usersService.findByReferralCode?.(ref);
+    const referrer = await (this.usersService as any).findByReferralCode?.(ref);
     if (!referrer || referrer.id === referredUser.id) {
       return;
     }
 
     try {
-      await this.usersService.createReferral?.({
+      await (this.usersService as any).createReferral?.({
         referrerId: referrer.id,
         referredUserId: referredUser.id,
       });
@@ -600,6 +597,86 @@ export class AuthService {
       { userId },
       AuthService.REFRESH_TOKEN_TTL_SECONDS * 1000,
     );
+  }
+
+  /**
+   * Verifies an email/password pair. On success, a hash produced with a lower
+   * cost than the configured PASSWORD_HASH_ROUNDS is transparently upgraded;
+   * the upgrade is compare-and-set so it never clobbers a concurrent reset.
+   * Unknown emails and wrong passwords raise the same error.
+   */
+  async validatePassword(email: string, password: string): Promise<User> {
+    const user = await this.usersService.findByEmailWithPassword(email);
+    if (!user || user.isActive === false) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const { valid } = await this.passwordHasher.verifyAndUpgrade(
+      password,
+      user.password,
+      (previousHash, upgradedHash) =>
+        this.usersService.updatePasswordIfUnchanged(
+          user.id,
+          previousHash,
+          upgradedHash,
+        ),
+    );
+
+    if (!valid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    delete user.password;
+    return user;
+  }
+
+  /**
+   * Links an external OAuth identity (provider + provider account id) to a
+   * user account, rejecting attempts to attach an identity that already
+   * belongs to a different account.
+   */
+  async linkOAuthAccount(
+    userId: string,
+    provider: string,
+    providerAccountId: string,
+    req?: Request,
+  ): Promise<{ linked: boolean }> {
+    if (!userId || !provider || !providerAccountId) {
+      throw new UnauthorizedException('Invalid OAuth link request');
+    }
+
+    const usersService = this.usersService as any;
+    const existingOwner = await usersService.findByOAuthIdentity?.(
+      provider,
+      providerAccountId,
+    );
+
+    if (existingOwner && existingOwner.id !== userId) {
+      if (req)
+        await this.authAuditService.logLoginFailed(
+          req,
+          `OAuth link conflict: ${provider} identity already linked to another account`,
+        );
+      throw new ConflictException(
+        'This external account is already linked to another user',
+      );
+    }
+
+    if (existingOwner && existingOwner.id === userId) {
+      return { linked: false };
+    }
+
+    const linked = await usersService.linkOAuthIdentity(
+      userId,
+      provider,
+      providerAccountId,
+    );
+
+    if (linked && req) {
+      await this.authAuditService.logLogin(userId, req);
+    }
+
+    return { linked };
   }
 
   /**
