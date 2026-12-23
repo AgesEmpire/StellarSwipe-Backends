@@ -13,6 +13,7 @@ import { User } from '../../../users/entities/user.entity';
 export enum SocialProvider {
     TWITTER = 'twitter',
     GOOGLE = 'google', // For future expansion
+    APPLE = 'apple',
 }
 
 @Entity('social_connections')

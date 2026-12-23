@@ -19,6 +19,9 @@ import { restoreOrThrow } from '../common/services/soft-delete.helper';
 import { EncryptedColumnTransformer } from '../security/encrypted-column.transformer';
 import { normalizeEmailForLookup } from './normalize-email';
 import { CacheInvalidationService } from '../cache/cache-invalidation.service';
+import { UserInterest } from '../interests/entities/user-interest.entity';
+import { UserPhoto } from '../user-photos/entities/user-photo.entity';
+import { computeProfileCompletion, ProfileCompletion } from './profile-completion';
 
 export type LocationSource = 'manual' | 'ip';
 
@@ -67,6 +70,9 @@ export function normalizeIdentifier<T>(value: T): T {
 export type CreateUserInput = CreateUserDto & { passwordHash?: string };
 
 const PG_UNIQUE_VIOLATION = '23505';
+
+/** Days a deleted account can be restored before it is permanently removed. */
+export const ACCOUNT_DELETION_GRACE_DAYS = 30;
 
 /** Digests of an email to look it up by; the first is the one to store. */
 function emailHashes(email: string): string[] {
@@ -222,6 +228,18 @@ export class UsersService {
         }
     }
 
+    /**
+     * Like findById, but also returns soft-deleted accounts (or null if none
+     * exists). Only for authentication, which must decide whether a pending
+     * deletion may proceed.
+     */
+    async findByIdIncludingDeleted(id: string): Promise<User | null> {
+        return this.userRepository.findOne({
+            where: { id },
+            withDeleted: true,
+        });
+    }
+
     async findByWalletAddress(walletAddress: string): Promise<User> {
         const user = await this.userRepository.findOne({
             where: { walletAddress },
@@ -361,6 +379,26 @@ export class UsersService {
         return this.findById(user.id);
     }
 
+    /**
+     * Computed on every call rather than stored, so the score always reflects
+     * the current avatar, bio, interests, location and photos.
+     */
+    async getProfileCompletion(user: User): Promise<ProfileCompletion> {
+        const [interestCount, photoCount] = await Promise.all([
+            this.userRepository.manager.count(UserInterest, { where: { userId: user.id } }),
+            this.userRepository.manager.count(UserPhoto, { where: { userId: user.id } }),
+        ]);
+
+        // IP-derived locations are guesses the user never entered, so they don't count.
+        return computeProfileCompletion({
+            avatar: Boolean(user.avatarUrl?.trim()),
+            bio: Boolean(user.bio?.trim()),
+            interests: interestCount > 0,
+            location: user.locationSource === 'manual' && Boolean(user.location),
+            photos: photoCount > 0,
+        });
+    }
+
     async updatePreferences(
         walletAddress: string,
         updatePreferenceDto: UpdatePreferenceDto,
@@ -406,7 +444,7 @@ export class UsersService {
     }
 
     /**
-     * Deactivate a user account: sets `deletedAt`, revokes all sessions and
+     * Soft-delete a user account: sets `deletedAt`, revokes all sessions and
      * keeps the row. Soft-deleted users are excluded from default queries, so
      * login and JWT validation reject them afterwards.
      */
@@ -417,9 +455,64 @@ export class UsersService {
         await this.cacheInvalidation.invalidateUserPreferences(userId);
     }
 
+    /** Routes through the grace-period flow so no soft-delete is left unscheduled. */
+    async softDeleteByWalletAddress(walletAddress: string): Promise<void> {
+        const user = await this.findByWalletAddress(walletAddress);
+        await this.requestAccountDeletion(user.id);
+    }
+
     /** Reactivate a soft-deleted account (admin action). */
     async restore(userId: string): Promise<void> {
         await restoreOrThrow(this.userRepository, userId, 'User not found');
+    }
+
+    /**
+     * Soft-delete the caller's account and schedule permanent removal after the
+     * grace period. Both columns are written in one UPDATE so the account can
+     * never be soft-deleted without a scheduled removal date.
+     */
+    async requestAccountDeletion(userId: string): Promise<Date> {
+        const user = await this.findById(userId);
+        const now = new Date();
+        const scheduledDeletionAt = new Date(
+            now.getTime() + ACCOUNT_DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
+        );
+
+        await this.userRepository.update(
+            { id: user.id },
+            { deletedAt: now, scheduledDeletionAt },
+        );
+        await this.cacheInvalidation.invalidateUserPreferences(user.id);
+        return scheduledDeletionAt;
+    }
+
+    /** Cancel a pending account deletion while still inside the grace period. */
+    async restoreAccount(userId: string): Promise<void> {
+        const user = await this.userRepository.findOne({
+            where: { id: userId },
+            withDeleted: true,
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        if (!user.deletedAt) {
+            throw new ConflictException('Account is not scheduled for deletion');
+        }
+        if (!user.scheduledDeletionAt || user.scheduledDeletionAt <= new Date()) {
+            throw new ConflictException('Account deletion grace period has expired');
+        }
+
+        const result = await this.userRepository
+            .createQueryBuilder()
+            .update(User)
+            .set({ deletedAt: null, scheduledDeletionAt: null })
+            .where('id = :id', { id: user.id })
+            .andWhere('"deletedAt" IS NOT NULL')
+            .execute();
+        if (!result.affected) {
+            throw new ConflictException('Account deletion grace period has expired');
+        }
+        await this.cacheInvalidation.invalidateUserPreferences(user.id);
     }
 
     async createSession(

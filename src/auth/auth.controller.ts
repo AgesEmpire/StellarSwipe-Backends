@@ -139,17 +139,20 @@ export class AuthController {
     @ApiResponse({ status: 200, description: 'New token pair issued; the presented refresh token is now invalid' })
     @ApiResponse({ status: 401, description: 'Invalid, expired, revoked, or already-rotated refresh token' })
     @RateLimit({ tier: RateLimitTier.AUTH, limit: 10, window: 60 })
-    async refresh(@Body('refreshToken') refreshToken: string, @Req() req: Request) {
+    async refresh(@Body('refreshToken') refreshToken: string) {
         if (!refreshToken) {
             throw new BadRequestException('refreshToken is required');
         }
-        return this.sessionManager.rotateRefreshToken(refreshToken, req);
+        return this.sessionManager.refreshTokens(refreshToken);
     }
 
     @Post('logout')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
     @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Revoke the current session' })
-    @ApiResponse({ status: 200, description: 'Session revoked' })
+    @ApiOperation({ summary: 'Revoke the current session and its refresh token' })
+    @ApiResponse({ status: 200, description: 'Session revoked; its refresh token can no longer be used' })
+    @ApiResponse({ status: 401, description: 'Missing, invalid, or already-revoked access token' })
     async logout(@Req() req: Request) {
         const sessionId: string | undefined = (req as any).user?.sessionId;
         if (sessionId) await this.sessionManager.deleteSession(sessionId);

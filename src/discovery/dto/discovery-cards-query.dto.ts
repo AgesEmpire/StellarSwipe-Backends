@@ -12,10 +12,7 @@ import {
   Min,
 } from 'class-validator';
 import { CursorPaginationDto } from '../../common/pagination/cursor-pagination.dto';
-import { normalizeInterest } from '../entities/discovery-profile.entity';
-
-const MIN_AGE = 18;
-const MAX_AGE = 120;
+import { MAX_AGE, MIN_AGE, normalizeInterest } from '../entities/discovery-profile.entity';
 
 /** Accepts `interests=a,b` as well as `interests=a&interests=b`. */
 function parseInterests({ value }: { value: unknown }): unknown {
@@ -30,15 +27,21 @@ function parseInterests({ value }: { value: unknown }): unknown {
 }
 
 export class DiscoveryCardsQueryDto extends CursorPaginationDto {
-  @ApiPropertyOptional({ description: 'Minimum age, inclusive', minimum: MIN_AGE, default: MIN_AGE })
+  @ApiPropertyOptional({
+    description: 'Minimum age, inclusive. Defaults to the saved preference, then 18',
+    minimum: MIN_AGE,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(MIN_AGE)
   @Max(MAX_AGE)
-  ageMin?: number = MIN_AGE;
+  ageMin?: number;
 
-  @ApiPropertyOptional({ description: 'Maximum age, inclusive', maximum: MAX_AGE })
+  @ApiPropertyOptional({
+    description: 'Maximum age, inclusive. Defaults to the saved preference',
+    maximum: MAX_AGE,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -46,7 +49,9 @@ export class DiscoveryCardsQueryDto extends CursorPaginationDto {
   @Max(MAX_AGE)
   ageMax?: number;
 
-  @ApiPropertyOptional({ description: 'Maximum distance from the current user, in kilometres' })
+  @ApiPropertyOptional({
+    description: 'Maximum distance from the current user, in kilometres. Defaults to the saved preference',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
