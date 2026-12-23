@@ -9,11 +9,12 @@ import { AvatarService } from './avatar/avatar.service';
 import { StorageModule } from '../storage/storage.module';
 import { CacheInvalidationService } from '../cache/cache-invalidation.service';
 import { RetentionPurgeService } from '../privacy/retention-purge.service';
+import { AccountDeletionService } from './account-deletion.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([User, UserPreference, Session]), StorageModule],
   controllers: [UsersController],
-  providers: [UsersService, AvatarService, CacheInvalidationService, RetentionPurgeService],
+  providers: [UsersService, AvatarService, CacheInvalidationService, RetentionPurgeService, AccountDeletionService],
   exports: [UsersService, TypeOrmModule],
 })
 export class UsersModule { }
