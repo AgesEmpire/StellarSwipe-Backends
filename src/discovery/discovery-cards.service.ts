@@ -9,6 +9,7 @@ import { decodeCursor } from '../common/pagination/cursor.util';
 import { DiscoveryCardsQueryDto } from './dto/discovery-cards-query.dto';
 import { DiscoveryProfile } from './entities/discovery-profile.entity';
 import { Swipe, SwipeDirection } from './entities/swipe.entity';
+import { UserBlock } from './entities/user-block.entity';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -70,6 +71,18 @@ export class DiscoveryCardsService {
       .andWhere('swipe.targetId = profile.userId')
       .getQuery();
     qb.andWhere(`NOT EXISTS ${swiped}`);
+
+    // A block hides the pair in both directions.
+    const blocked = qb
+      .subQuery()
+      .select('1')
+      .from(UserBlock, 'block')
+      .where(
+        '(block.blockerId = :userId AND block.blockedId = profile.userId) ' +
+          'OR (block.blockedId = :userId AND block.blockerId = profile.userId)',
+      )
+      .getQuery();
+    qb.andWhere(`NOT EXISTS ${blocked}`);
 
     if (ageMin !== undefined) {
       qb.andWhere('profile.birthDate <= CURRENT_DATE - make_interval(years => :ageMin)', {
