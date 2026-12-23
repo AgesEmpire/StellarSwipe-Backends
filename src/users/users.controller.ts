@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Body, Req, Headers, HttpCode, BadRequestException, UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PendingDeletionRestoreGuard } from '../auth/guards/pending-deletion-restore.guard';
 import Stripe from 'stripe';
 
 @Controller()
@@ -21,6 +22,22 @@ export class UsersController {
       plan: user?.subscriptionPlan ?? 'free',
       expiresAt: user?.subscriptionExpiresAt ?? null,
     };
+  }
+
+  /** Starts the grace period: the account is soft-deleted and scheduled for removal. */
+  @UseGuards(JwtAuthGuard)
+  @Delete('users/me')
+  async deleteMyAccount(@Req() req: any) {
+    const scheduledDeletionAt = await this.usersService.requestAccountDeletion(req.user.id);
+    return { scheduledDeletionAt };
+  }
+
+  /** Cancels a pending deletion while the grace period is still open. */
+  @UseGuards(PendingDeletionRestoreGuard)
+  @Post('users/me/restore')
+  async restoreMyAccount(@Req() req: any) {
+    await this.usersService.restoreAccount(req.user.id);
+    return { restored: true };
   }
 
   @UseGuards(JwtAuthGuard)
