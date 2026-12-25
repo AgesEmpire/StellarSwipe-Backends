@@ -23,6 +23,8 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   'payment.stellar.failed',
   'webhook.secret.rotation_started',
   'webhook.secret.rotated',
+  'match.created',
+  'message.created',
 ] as const;
 
 /**
