@@ -25,6 +25,8 @@ export enum ExportType {
   SIGNALS = 'signals',
   PORTFOLIO = 'portfolio',
   TAX_REPORT = 'tax_report',
+  /** GDPR user-data export — profile, swipes, matches, messages (issue #1764) */
+  USER_DATA = 'user_data',
 }
 
 @Entity('bulk_exports')
