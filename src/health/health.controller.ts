@@ -212,34 +212,52 @@ export class HealthController
   }
 
   /**
-   * Liveness probe: returns 200 as long as the process is running.
-   * A non-empty check would cause unnecessary restarts on transient dependency failures.
-   * Kubernetes uses this to decide whether to RESTART the pod.
+   * GET /health/liveness — liveness probe (Issue #1765).
+   * Returns 200 as long as the Node.js process is running. Does NOT check any
+   * external dependencies so a DB or Redis outage never triggers a pod restart.
+   * Excluded from auth, rate limiting, and request logging.
    */
   @Get('liveness')
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
+  @ApiOperation({ summary: 'Liveness probe — process is alive' })
+  @ApiSecurity({})
   liveness(): HealthCheckResult {
     return this.liveResult();
   }
 
   /**
-   * GET /health/live — explicit liveness endpoint (Issue #862).
+   * GET /health/live — liveness probe (Issue #1765).
    * Alias for /health/liveness. Returns 200 as long as the Node.js process is
-   * running. Does NOT check any external dependencies so a DB outage never
-   * triggers a pod restart.
+   * running. Does NOT check any external dependencies so a DB or Redis outage
+   * never triggers a pod restart.
+   * Excluded from auth, rate limiting, and request logging.
    */
   @Get('live')
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
+  @ApiOperation({ summary: 'Liveness probe — process is alive' })
+  @ApiSecurity({})
   live(): HealthCheckResult {
     return this.liveResult();
   }
 
   /**
-   * Readiness probe: returns 200 only when the app has completed startup AND
-   * all critical dependencies are healthy. Returns 503 during startup, shutdown,
-   * or dependency failure — distinguishing these from process death (liveness).
-   * Issue #1038.
+   * GET /health/readiness — readiness probe (Issue #1765).
+   * Returns 200 only when the app has completed startup AND all critical
+   * dependencies (DB and Redis) are reachable. Returns 503 during startup,
+   * shutdown, or dependency failure. Excluded from auth, rate limiting, and
+   * request logging.
    */
   @Get('readiness')
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
   @HealthCheck()
+  @ApiOperation({ summary: 'Readiness probe — DB and Redis reachable' })
+  @ApiSecurity({})
   async readiness(): Promise<HealthCheckResult> {
     if (!this.readinessService.isReady()) {
       const reason = this.readinessService.getNotReadyReason() ?? 'not_ready';
@@ -252,19 +270,31 @@ export class HealthController
   }
 
   /**
-   * /healthz — alias for liveness (Kubernetes convention).
+   * GET /health/healthz — liveness alias (Kubernetes convention).
+   * Excluded from auth, rate limiting, and request logging.
    */
   @Get('healthz')
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
+  @ApiOperation({ summary: 'Liveness probe alias (healthz)' })
+  @ApiSecurity({})
   healthz(): HealthCheckResult {
     return this.liveResult();
   }
 
   /**
-   * /ready — alias for readiness (Kubernetes convention). Uses the same required
-   * dependency set; blockchain services are optional and reported via /health.
+   * GET /health/ready — readiness alias (Kubernetes convention, Issue #1765).
+   * Returns 503 if DB or Redis is unreachable. Excluded from auth, rate
+   * limiting, and request logging.
    */
   @Get('ready')
+  @IsPublic()
+  @SkipThrottle()
+  @RateLimit({ tier: RateLimitTier.PUBLIC, bypass: true })
   @HealthCheck()
+  @ApiOperation({ summary: 'Readiness probe alias (ready)' })
+  @ApiSecurity({})
   async ready(): Promise<HealthCheckResult> {
     return this.runReadiness();
   }
