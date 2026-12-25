@@ -2,6 +2,7 @@ import { Module, OnApplicationBootstrap, Logger } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
+import { SlowQueryLogger } from './slow-query.logger';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { QueryAnalyzerService } from './optimization/query-analyzer.service';
 import { IndexManagerService } from './optimization/index-manager.service';
@@ -35,6 +36,7 @@ import { AdvisoryLockModule } from '../common/database/advisory-lock.module';
         synchronize: false,
         migrations: [__dirname + '/migrations/*{.ts,.js}'],
         migrationsRun: false,
+        logger: new SlowQueryLogger(),
       }),
     }),
     TypeOrmModule.forFeature([SignalPerformance, SchemaVersion]),
